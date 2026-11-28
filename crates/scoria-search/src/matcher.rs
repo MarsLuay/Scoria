@@ -121,10 +121,24 @@ impl Search {
     /// Whether `file` matches; on success the ranges to highlight, sorted and
     /// merged (both empty when only the path, tags or properties matched).
     pub fn matches(&self, file: &SearchFile<'_>) -> Option<MatchSet> {
+        self.run(file, true)
+    }
+
+    /// [`Search::matches`] over one part of a file that is searched apart
+    /// from its name: a canvas's text card. A bare term there matches the
+    /// card's text only, while `file:` and `path:` still look at the file
+    /// (Obsidian 1.15, `canvas-search.mjs`: `nothing -needle` matched a card
+    /// of `Needle board.canvas`, and `file:board two` the card holding
+    /// `two`).
+    pub fn matches_part(&self, file: &SearchFile<'_>) -> Option<MatchSet> {
+        self.run(file, false)
+    }
+
+    fn run(&self, file: &SearchFile<'_>, names_file: bool) -> Option<MatchSet> {
         let scope = Scope {
             text: file.content,
             base: 0,
-            names_file: true,
+            names_file,
         };
         let mut hits = MatchSet::default();
         if !eval(&self.node, file, scope, false, &mut hits) {

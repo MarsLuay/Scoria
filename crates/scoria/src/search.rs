@@ -28,6 +28,8 @@ use gpui::{
 };
 use rayon::prelude::*;
 use scoria_cache::{all_tags, CachedMetadata};
+use scoria_formats::canvas::{Canvas, NodeType};
+use scoria_formats::FileKind;
 use scoria_search::{
     context_window, match_lines, natural_cmp, parse, MatchLine, Query, Search, SearchFile, TaskLine,
 };
@@ -49,14 +51,47 @@ pub struct FileResult {
     /// The file's times, for the four time orders.
     pub mtime: u64,
     pub ctime: u64,
+    /// For a canvas, the text its matches were found in: its text cards in
+    /// file order, one after another with a line break between. `None` for a
+    /// note, whose text is the vault's.
+    pub text: Option<Arc<String>>,
 }
 
 impl FileResult {
     /// What this file contributes to the result count: one per match line,
     /// plus one for a name hit, which Obsidian counts but leaves out of the
-    /// number beside the file name.
+    /// number beside the file name. A canvas's card matches count nothing,
+    /// and its row has no number (Obsidian 1.15, `canvas-search.mjs`:
+    /// `needle` over a canvas of four matching lines and a note of one read
+    /// "2 results", the second a canvas's name).
     fn results(&self) -> usize {
-        self.matches.len() + usize::from(!self.name_ranges.is_empty())
+        let lines = if self.text.is_some() {
+            0
+        } else {
+            self.matches.len()
+        };
+        lines + usize::from(!self.name_ranges.is_empty())
+    }
+
+    /// The number beside the file name: its match lines, none for a canvas.
+    fn flair(&self) -> SharedString {
+        if self.text.is_some() {
+            SharedString::default()
+        } else {
+            self.matches.len().to_string().into()
+        }
+    }
+
+    /// The text the match rows are lines of: the canvas's cards, or the
+    /// note's text in `texts`.
+    fn text(&self, texts: &HashMap<String, Arc<String>>) -> Option<Arc<String>> {
+        self.text.clone().or_else(|| texts.get(&self.path).cloned())
+    }
+
+    /// Where a click on a match row goes. A canvas opens as it is, since
+    /// its offsets are into the cards, not the file.
+    fn open_offset(&self, offset: usize) -> Option<usize> {
+        self.text.is_none().then_some(offset)
     }
 }
 
@@ -300,7 +335,7 @@ impl SearchPane {
             .iter()
             .take(rows)
             .map(|file| {
-                let text = texts.as_ref().and_then(|t| t.get(&file.path));
+                let text = texts.as_ref().and_then(|t| file.text(t));
                 let hits = file.matches.len();
                 let matches: Vec<Value> = file
                     .matches
@@ -308,7 +343,7 @@ impl SearchPane {
                     .take(rows)
                     .map(|m| {
                         json!({
-                            "line": text.and_then(|t| line_number(t.as_str(), m.offset)),
+                            "line": text.as_ref().and_then(|t| line_number(t.as_str(), m.offset)),
                             "text": m.snippet,
                         })
                     })
@@ -518,7 +553,7 @@ impl SearchPane {
         let file = &self.results[row.file()];
         let offset = match row {
             Row::File { .. } => None,
-            Row::Match { m, .. } => Some(file.matches[m].offset),
+            Row::Match { m, .. } => file.open_offset(file.matches[m].offset),
         };
         cx.emit(SearchEvent::Open(file.path.clone(), offset));
     }
@@ -658,10 +693,10 @@ impl SearchPane {
         let Some(texts) = self.state.as_ref().map(|s| s.texts()) else {
             return m.clone();
         };
-        let Some(text) = texts.get(&file.path) else {
+        let Some(text) = file.text(&texts) else {
             return m.clone();
         };
-        context_window(text, m.offset, before, after, &file.hits)
+        context_window(&text, m.offset, before, after, &file.hits)
     }
 
     // ----- rendering ----------------------------------------------------------
@@ -699,7 +734,7 @@ impl SearchPane {
         let path = file.path.clone();
         let name = StyledText::new(SharedString::from(file.name.clone()))
             .with_highlights(highlights(&file.name_ranges, Highlight::Name, theme));
-        let count: SharedString = file.matches.len().to_string().into();
+        let count = file.flair();
         div()
             .id(("search-file", row_ix))
             .relative()
@@ -798,6 +833,7 @@ impl SearchPane {
         let shown = self.match_text(file, line);
         let path = file.path.clone();
         let offset = line.offset;
+        let open_at = file.open_offset(offset);
         let first = m == 0;
         let last = m + 1 == file.matches.len();
         let text = StyledText::new(SharedString::from(shown.snippet.clone()))
@@ -806,7 +842,7 @@ impl SearchPane {
         // when a chevron has something to show.
         let (has_above, has_below) = {
             let texts = self.state.as_ref().map(|s| s.texts());
-            let text = texts.as_ref().and_then(|t| t.get(&file.path));
+            let text = texts.as_ref().and_then(|t| file.text(t));
             match text {
                 Some(t) => {
                     let end = t[offset.min(t.len())..]
@@ -886,7 +922,7 @@ impl SearchPane {
                 let path = path.clone();
                 cx.listener(move |this, _, _, cx| {
                     this.focused = Some(row_ix);
-                    cx.emit(SearchEvent::Open(path.clone(), Some(offset)));
+                    cx.emit(SearchEvent::Open(path.clone(), open_at));
                 })
             })
             .on_mouse_down(
@@ -1546,11 +1582,103 @@ pub fn run_search(search: &Search, state: &VaultState) -> Vec<FileResult> {
                 hits: hits.content.clone(),
                 mtime,
                 ctime,
+                text: None,
             })
         })
         .collect();
+    // Canvases are searched too, card by card (Search's own job, Parity gate
+    // day 1, D14). Their text is read from disk: the cache holds notes only.
+    let (root, canvases): (std::path::PathBuf, Vec<(String, u64, u64)>) = {
+        let vault = state.vault();
+        let canvases = vault
+            .files()
+            .iter()
+            .filter(|f| f.kind == FileKind::Canvas && !excluded.is_excluded(&f.path))
+            .map(|f| (f.path.clone(), f.mtime, f.ctime))
+            .collect();
+        (vault.root().to_path_buf(), canvases)
+    };
+    results.par_extend(canvases.par_iter().filter_map(|(path, mtime, ctime)| {
+        let json = std::fs::read_to_string(root.join(path)).ok()?;
+        canvas_result(search, path, &json, *mtime, *ctime)
+    }));
     sort_results(&mut results, SortOrder::Alphabetical);
     results
+}
+
+/// Searches a canvas the way Obsidian 1.15 does (`canvas-search.mjs`, see
+/// [[Specification#Search over canvases]]): the file itself with no content,
+/// for its name and path, and then each **text card** on its own, as if it
+/// were a note of its own text: a phrase, `line:`, `section:` and `block:`
+/// stay inside one card, and two words in two cards do not match. Groups'
+/// labels, file and link cards, edges and the JSON are not searched.
+pub fn canvas_result(
+    search: &Search,
+    path: &str,
+    json: &str,
+    mtime: u64,
+    ctime: u64,
+) -> Option<FileResult> {
+    let cards: Vec<String> = Canvas::from_json(json)
+        .map(|canvas| {
+            canvas
+                .nodes
+                .into_iter()
+                .filter(|n| n.kind == NodeType::Text)
+                .filter_map(|n| n.text)
+                .collect()
+        })
+        .unwrap_or_default();
+    let whole = SearchFile {
+        path,
+        content: "",
+        tags: &[],
+        frontmatter: None,
+        blocks: &[],
+        sections: &[],
+        tasks: &[],
+    };
+    let named = search.matches(&whole);
+    let mut text = String::new();
+    let mut hits: Vec<Range<usize>> = Vec::new();
+    let mut any_card = false;
+    for card in &cards {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        let base = text.len();
+        text.push_str(card);
+        let meta = scoria_cache::index_markdown(card);
+        let (tags, blocks, sections, tasks) = inputs(&meta, card);
+        let file = SearchFile {
+            path,
+            content: card,
+            tags: &tags,
+            frontmatter: None,
+            blocks: &blocks,
+            sections: &sections,
+            tasks: &tasks,
+        };
+        if let Some(found) = search.matches_part(&file) {
+            any_card = true;
+            hits.extend(found.content.iter().map(|r| r.start + base..r.end + base));
+        }
+    }
+    if named.is_none() && !any_card {
+        return None;
+    }
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let name_ranges = named.map_or_else(Vec::new, |n| clamp(&n.name, name.len()));
+    Some(FileResult {
+        path: path.to_string(),
+        name: name.to_string(),
+        name_ranges,
+        matches: match_lines(&text, &hits),
+        hits,
+        mtime,
+        ctime,
+        text: Some(Arc::new(text)),
+    })
 }
 
 /// Puts results in `order`. The name orders are Obsidian's alphabetical
@@ -1760,6 +1888,7 @@ mod tests {
             hits: Vec::new(),
             mtime: 0,
             ctime: 0,
+            text: None,
         }
     }
 
@@ -1844,6 +1973,125 @@ mod tests {
             ranges: vec![0..6],
         }];
         assert_eq!(file.results(), 2);
+    }
+
+    /// `Board.canvas` of `tools/obsidian-probe/canvas-search.mjs`: three text
+    /// cards, a labelled group, a file card, a link card and a labelled edge.
+    const BOARD: &str = r##"{"nodes":[
+        {"id":"a1","type":"text","text":"First needle card.\n\nSecond line with needle and needle.\n\n## Heading needle\n\nUnder the heading #cardtag","x":0,"y":0,"width":300,"height":200},
+        {"id":"a2","type":"text","text":"card two, nothing","x":400,"y":0,"width":250,"height":60},
+        {"id":"a3","type":"text","text":"third Needle card","x":0,"y":300,"width":250,"height":60},
+        {"id":"g1","type":"group","label":"needle group","x":-50,"y":-50,"width":800,"height":500},
+        {"id":"f1","type":"file","file":"Plain.md","x":800,"y":0,"width":250,"height":60},
+        {"id":"l1","type":"link","url":"https://example.com/needle","x":800,"y":300,"width":250,"height":60}],
+        "edges":[{"id":"e1","fromNode":"a1","fromSide":"bottom","toNode":"a3","toSide":"top","label":"needle edge"}]}"##;
+
+    fn canvas(query: &str, case: bool, path: &str, json: &str) -> Option<FileResult> {
+        let mut q = parse(query);
+        if case {
+            q = Query::CaseSensitive(Box::new(q));
+        }
+        canvas_result(&Search::from_query(q).unwrap(), path, json, 0, 0)
+    }
+
+    fn lines(r: &FileResult) -> Vec<&str> {
+        r.matches.iter().map(|m| m.snippet.as_str()).collect()
+    }
+
+    #[test]
+    fn a_canvas_is_searched_card_by_card_as_obsidian_does() {
+        // Every row and count below is what Obsidian 1.15 showed for the
+        // same canvas (`canvas-search.mjs`, D14 of the Parity gate's day 1).
+        let r = canvas("needle", false, "Board.canvas", BOARD).unwrap();
+        assert_eq!(
+            lines(&r),
+            [
+                "First needle card.",
+                "Second line with needle and needle.",
+                "## Heading needle",
+                "third Needle card"
+            ]
+        );
+        assert_eq!(r.matches[1].ranges.len(), 2, "both hits on the line");
+        assert_eq!(r.results(), 0, "a canvas's card lines count nothing");
+        assert_eq!(r.flair(), "", "and its row has no number");
+        assert_eq!(r.name, "Board.canvas");
+        assert_eq!(r.open_offset(r.matches[3].offset), None);
+
+        let r = canvas("card", false, "Board.canvas", BOARD).unwrap();
+        assert_eq!(
+            lines(&r),
+            [
+                "First needle card.",
+                "Under the heading #cardtag",
+                "card two, nothing",
+                "third Needle card"
+            ],
+            "cards in file order"
+        );
+        let one = |q: &str| canvas(q, false, "Board.canvas", BOARD).map(|r| lines(&r).join(" | "));
+        assert_eq!(
+            one("\"second line\"").unwrap(),
+            "Second line with needle and needle."
+        );
+        assert_eq!(
+            one("line:(second needle)").unwrap(),
+            "Second line with needle and needle."
+        );
+        assert_eq!(
+            one("section:(heading needle)").unwrap(),
+            "## Heading needle | Under the heading #cardtag"
+        );
+        assert_eq!(
+            one("block:(needle card)").unwrap(),
+            "First needle card. | third Needle card"
+        );
+        assert_eq!(one("tag:#cardtag").unwrap(), "Under the heading #cardtag");
+        assert_eq!(one("/need\\w+/").unwrap().matches('|').count(), 3);
+        assert_eq!(one("file:board two").unwrap(), "card two, nothing");
+        // Nothing but text cards is searched, and a query is one card's.
+        for q in [
+            "example.com",
+            "edge",
+            "group",
+            "Plain",
+            "nodes",
+            "a1",
+            "needle two",
+            "task:needle",
+        ] {
+            assert_eq!(one(q), None, "{q}");
+        }
+        assert_eq!(
+            one("needle OR two").unwrap().matches('|').count(),
+            4,
+            "five lines, `two` in the second card"
+        );
+        assert_eq!(one("nothing -needle").unwrap(), "card two, nothing");
+        assert_eq!(
+            one("-needle").unwrap(),
+            "",
+            "the file matches; no line does"
+        );
+    }
+
+    #[test]
+    fn a_canvas_name_counts_once_and_an_empty_canvas_still_has_a_name() {
+        let named = r#"{"nodes":[{"id":"b1","type":"text","text":"nothing here","x":0,"y":0,"width":250,"height":60}],"edges":[]}"#;
+        let r = canvas("needle", false, "Needle board.canvas", named).unwrap();
+        assert!(r.matches.is_empty());
+        assert_eq!(r.name_ranges, vec![0..6]);
+        assert_eq!(r.results(), 1, "a canvas's name hit counts as one");
+        let r = canvas("Needle", true, "Needle board.canvas", named).unwrap();
+        assert_eq!(r.name_ranges, vec![0..6], "`Needle` with Match case");
+        assert_eq!(
+            lines(&canvas("Needle", true, "Board.canvas", BOARD).unwrap()),
+            ["third Needle card"]
+        );
+        assert!(canvas("file:needle", false, "Board.canvas", BOARD).is_none());
+        assert!(canvas("-needle", false, "Empty.canvas", "{}").is_some());
+        assert!(canvas("anything", false, "Empty.canvas", "{}").is_none());
+        assert!(canvas("anything", false, "Broken.canvas", "not json").is_none());
     }
 
     #[test]

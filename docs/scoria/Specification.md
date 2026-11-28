@@ -3057,6 +3057,41 @@ Its leaf title is `Graph of <basename>` and its icon `lucide-git-fork`. This
 confirms the earlier reading: Scoria keeping the global graph's pinned zoom for
 a local graph is a finding, not a defensible choice.
 
+### Search over canvases
+
+Read on Obsidian 1.15 (the data folder's asar) on 2026-11-28 by
+`tools/obsidian-probe/canvas-search.mjs`, in a private headless sway, after the Parity gate's
+day 1 found Scoria leaving canvases out (D14). The fixture is `Board.canvas`: three text cards
+(`a1` of several paragraphs, a `## Heading needle` and `#cardtag`; `a2` `card two, nothing`;
+`a3` `third Needle card`), a group labelled `needle group`, a file card for `Plain.md`, a link
+card to `https://example.com/needle` and an edge labelled `needle edge`; beside it
+`Needle board.canvas` (one card, `nothing here`), `Empty.canvas` (`{}`) and `Plain.md`.
+
+- **Only text cards are searched.** `group`, `edge`, `example.com`, `Plain`, `nodes` and `a1`
+  found nothing in `Board.canvas`: not a group's label, an edge's label, a link card's URL, a
+  file card's path, nor the JSON. The result DOM keys its ranges by card (`canvas-a1`,
+  `canvas-a3`), each range an offset into that card's text.
+- **Each card is a document of its own.** A phrase, `line:`, `section:` and `block:` work
+  inside a card's Markdown (`section:(heading needle)` gave the heading line and the line
+  under it), and `tag:#cardtag` matched the card's tag. Two words in two cards do not match
+  (`needle two` found nothing), `needle OR two` matched both cards, `nothing -needle` matched
+  `a2` alone and `b1` of `Needle board.canvas`, and `file:board two` matched `a2`: `file:` and
+  `path:` still read the canvas's own path inside a card, but a bare word there does not
+  match the file name. `task:needle` found nothing.
+- **The file is a document too, with no content.** A bare word matches its name
+  (`needle` listed `Needle board.canvas` with `Needle` highlighted in the title), `file:` and
+  `path:` its path, and `-needle` listed `Empty.canvas`, which has no card.
+- **The rows.** The title is the file name with `.canvas`. Each match row is one line of a
+  card, in the order of `nodes`, every hit on the line highlighted.
+- **The count.** A canvas's card lines add nothing to the count and its row has no number:
+  `needle` read "2 results" over `Plain.md`'s one line and `Needle board.canvas`'s name, with
+  `Board.canvas`'s four lines listed beside them; `"second line"` read "0 results" with its one
+  line shown. A name hit counts one, as on a note.
+
+Scoria does the same (`search::canvas_result`), reading each canvas from disk as a query runs.
+A click on a canvas's match row opens the canvas; where Obsidian then puts the view was not
+read.
+
 ### A half-typed query: tolerated, or nothing at all
 
 Result counts read from the search view's own `dom.resultDomLookup`, over a
