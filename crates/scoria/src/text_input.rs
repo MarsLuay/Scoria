@@ -138,8 +138,13 @@ impl Content {
         self.cursor = self.text.len();
     }
 
+    /// Every insertion goes through here, typed, composed or pasted, so the
+    /// field stays one line: a Shift+Enter the view does not bind arrives as
+    /// "\n" text, and the quick switcher took it into its query (Parity gate
+    /// day 1, D6).
     fn replace(&mut self, range: Range<usize>, insert: &str) {
-        self.text.replace_range(range.clone(), insert);
+        let insert = single_line(insert);
+        self.text.replace_range(range.clone(), &insert);
         self.cursor = range.start + insert.len();
         self.anchor = self.cursor;
     }
@@ -635,6 +640,11 @@ impl EntityInputHandler for TextInput {
         cx: &mut Context<Self>,
     ) {
         let range = self.input_range(range_utf16);
+        // A key that only produced a line break changes nothing, a
+        // selection included, as Enter in a browser's `<input>` does.
+        if !new_text.is_empty() && single_line(new_text).is_empty() {
+            return;
+        }
         self.replace(range, new_text, cx);
     }
 
@@ -647,6 +657,8 @@ impl EntityInputHandler for TextInput {
         cx: &mut Context<Self>,
     ) {
         let range = self.input_range(range_utf16);
+        // What `replace` keeps, so the marked range measures the same text.
+        let new_text = &single_line(new_text);
         self.replace(range.clone(), new_text, cx);
         let marked = range.start..range.start + new_text.len();
         if let Some(sel) = new_selected_range {
@@ -1004,5 +1016,21 @@ mod tests {
         assert_eq!(single_line("a\nb\r\nc"), "abc");
         assert_eq!(single_line("plain"), "plain");
         assert_eq!(single_line("tab\there"), "tabhere");
+    }
+
+    /// Typed text is held to the paste's rule: the "\n" an unbound
+    /// Shift+Enter sends left the quick switcher's query as
+    /// `Gate D1 Scoria\n\n` (Parity gate day 1, D6).
+    #[test]
+    fn typed_line_breaks_never_enter_a_single_line_field() {
+        let mut c = content("Gate D1 Scoria");
+        c.replace(c.cursor..c.cursor, "\n");
+        c.replace(c.cursor..c.cursor, "\r\n");
+        assert_eq!(c.text, "Gate D1 Scoria");
+        assert_eq!(c.cursor, c.text.len());
+        // Text around a break keeps its order and the caret follows it.
+        let mut c = content("");
+        c.replace(0..0, "a\nb");
+        assert_eq!((c.text.as_str(), c.cursor), ("ab", 2));
     }
 }

@@ -352,6 +352,7 @@ pub fn bind_all_keys(cx: &mut App, registry: &CommandRegistry) {
     editor::bind_keys(cx);
     workspace::bind_keys(cx, registry);
     text_input::bind_keys(cx);
+    switcher::bind_keys(cx);
     graph::bind_keys(cx);
     canvas::view::bind_keys(cx);
     pdf::view::bind_keys(cx);

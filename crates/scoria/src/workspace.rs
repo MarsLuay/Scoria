@@ -597,13 +597,19 @@ pub struct Changes {
     pub notes: Vec<String>,
     /// Notes that no longer exist.
     pub removed_notes: Vec<String>,
+    /// The vault's folder list changed. An empty folder renamed, moved or
+    /// deleted moves no file, so `files` alone would leave the Files tree
+    /// showing the old name (Parity gate day 1, D2).
+    pub folders: bool,
 }
 
 impl Changes {
     fn structural(&self) -> bool {
-        self.files
-            .iter()
-            .any(|c| !matches!(c, FileChange::Modified(_)))
+        self.folders
+            || self
+                .files
+                .iter()
+                .any(|c| !matches!(c, FileChange::Modified(_)))
     }
 }
 
@@ -1286,14 +1292,16 @@ impl VaultState {
         to: &str,
         update_links: bool,
     ) -> Result<RenameOutcome, String> {
-        let moved = self
-            .vault
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .rename(from, to)
-            // Both of these end up in a modal the user typed into, so they
-            // get the sentence rather than the path and the errno.
-            .map_err(|e| e.user_message())?;
+        let (moved, folders) = {
+            let mut vault = self.vault.write().unwrap_or_else(|e| e.into_inner());
+            let before = vault.folders().to_vec();
+            let moved = vault
+                .rename(from, to)
+                // Both of these end up in a modal the user typed into, so they
+                // get the sentence rather than the path and the errno.
+                .map_err(|e| e.user_message())?;
+            (moved, vault.folders() != before.as_slice())
+        };
         let plan = if update_links {
             let texts = self.texts();
             self.cache()
@@ -1371,6 +1379,7 @@ impl VaultState {
             changes.notes.push(rw.new_path.clone());
         }
         cache.reresolve();
+        changes.folders = folders;
         Ok(RenameOutcome {
             changes,
             renamed: moved,
@@ -1430,13 +1439,17 @@ impl VaultState {
 
     /// Deletes a file or folder per `trashOption` and drops it from the index.
     pub fn trash(&self, path: &str) -> Result<Changes, String> {
-        let removed = self
-            .vault
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .trash(path, self.trash_option())
-            .map_err(|e| e.to_string())?;
-        let mut changes = Changes::default();
+        let option = self.trash_option();
+        let (removed, folders) = {
+            let mut vault = self.vault.write().unwrap_or_else(|e| e.into_inner());
+            let before = vault.folders().to_vec();
+            let removed = vault.trash(path, option).map_err(|e| e.to_string())?;
+            (removed, vault.folders() != before.as_slice())
+        };
+        let mut changes = Changes {
+            folders,
+            ..Changes::default()
+        };
         let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
         let mut texts = self.texts.write().unwrap_or_else(|e| e.into_inner());
         for p in removed {
@@ -5838,6 +5851,11 @@ impl Workspace {
 
     fn after_changes(&mut self, changes: Changes, cx: &mut Context<Self>) {
         if changes.files.is_empty() {
+            // Only folders moved: the tree is all there is to redraw, and
+            // there is no file to name in the status bar.
+            if changes.folders {
+                self.refresh_vault_views(cx);
+            }
             return;
         }
         self.snapshot_changes(&changes);
@@ -24054,6 +24072,38 @@ mod tests {
         assert!(state.cache().file("Sub/S.md").is_none());
         assert_eq!(state.cache().backlinks("B.md").len(), 2, "A and its copy");
         assert!(state.vault().folders().iter().all(|f| f != "Sub"));
+    }
+
+    /// An empty folder renamed, moved or deleted moves no file, and still
+    /// has to redraw the Files tree: New folder's `Untitled` renamed to
+    /// `Sub` kept its old row until something else changed (Parity gate
+    /// day 1, D2).
+    #[test]
+    fn an_empty_folder_renamed_moved_or_trashed_is_a_structural_change() {
+        let (dir, state) = vault();
+        state.create_folder("Untitled").unwrap();
+
+        let outcome = state.rename("Untitled", "Gate", false).unwrap();
+        assert!(outcome.changes.files.is_empty(), "no file moved");
+        assert!(outcome.changes.folders);
+        assert!(outcome.changes.structural());
+        assert!(dir.path().join("Gate").is_dir());
+        let folders = state.vault().folders().to_vec();
+        assert!(folders.contains(&"Gate".to_string()));
+        assert!(!folders.contains(&"Untitled".to_string()));
+
+        let outcome = state.rename("Gate", "Deep/Gate", false).unwrap();
+        assert!(outcome.changes.folders && outcome.changes.structural());
+        assert!(state.vault().folders().contains(&"Deep/Gate".to_string()));
+
+        let changes = state.trash("Deep/Gate").unwrap();
+        assert!(changes.files.is_empty() && changes.folders && changes.structural());
+        assert!(!state.vault().folders().contains(&"Deep/Gate".to_string()));
+
+        // A note's rename leaves the folder list alone and says so.
+        let outcome = state.rename("A.md", "A2.md", false).unwrap();
+        assert!(!outcome.changes.folders);
+        assert!(outcome.changes.structural(), "a file still moved");
     }
 
     /// The socket's `focus` may not park the keyboard on a view the main

@@ -7,10 +7,31 @@ use crate::text_input::{InputEvent, TextInput};
 use crate::theme::Theme;
 use crate::workspace::VaultState;
 use gpui::{
-    div, prelude::*, px, uniform_list, App, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    FontWeight, HighlightStyle, ScrollStrategy, SharedString, StyledText, Subscription,
-    UniformListScrollHandle, Window,
+    actions, div, prelude::*, px, uniform_list, App, Context, Entity, EventEmitter, FocusHandle,
+    Focusable, FontWeight, HighlightStyle, KeyBinding, ScrollStrategy, SharedString, StyledText,
+    Subscription, UniformListScrollHandle, Window,
 };
+
+actions!(quick_switcher, [CreateFromQuery]);
+
+/// Shift+Enter creates a note named after the query, whatever the list
+/// matched. The binding sits in a context of its own above the text field,
+/// which binds no Shift+Enter, so without it the key reached the field as a
+/// typed "\n" (Parity gate day 1, D6). Plain Enter stays the field's Submit.
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new(
+        "shift-enter",
+        CreateFromQuery,
+        Some("QuickSwitcher"),
+    )]);
+}
+
+/// The name Shift+Enter creates: the query as typed, trimmed; nothing for
+/// an empty query.
+fn create_target(query: &str) -> Option<String> {
+    let name = query.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
 use scoria_cache::frontmatter_aliases;
 use scoria_formats::config::SwitcherConfig;
 use scoria_formats::FileKind;
@@ -313,11 +334,16 @@ impl QuickSwitcher {
             }
             Some(item) => cx.emit(SwitcherEvent::Open(item.candidate.path.clone())),
             None => {
-                let query = self.input.read(cx).text().trim().to_string();
-                if !query.is_empty() {
-                    cx.emit(SwitcherEvent::Create(query));
+                if let Some(name) = create_target(self.input.read(cx).text()) {
+                    cx.emit(SwitcherEvent::Create(name));
                 }
             }
+        }
+    }
+
+    fn create_from_query(&mut self, _: &CreateFromQuery, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(name) = create_target(self.input.read(cx).text()) {
+            cx.emit(SwitcherEvent::Create(name));
         }
     }
 
@@ -418,6 +444,8 @@ impl Render for QuickSwitcher {
         let rows = (count.min(12) as f32) * 34.;
         div()
             .id("quick-switcher")
+            .key_context("QuickSwitcher")
+            .on_action(cx.listener(Self::create_from_query))
             .w(px(620.))
             .flex()
             .flex_col()
@@ -460,6 +488,20 @@ mod tests {
             show_all_file_types: Some(all_types),
             ..SwitcherConfig::default()
         }
+    }
+
+    /// Shift+Enter creates the query even while the list has matches —
+    /// `Gate D1 Scoria` matched three notes on day 1 and still had to make
+    /// its own — trimmed, and never an empty name (Parity gate day 1, D6).
+    #[test]
+    fn shift_enter_creates_the_query_as_typed() {
+        assert_eq!(
+            create_target("  Gate D1 Scoria ").as_deref(),
+            Some("Gate D1 Scoria")
+        );
+        assert_eq!(create_target("Daily/New").as_deref(), Some("Daily/New"));
+        assert_eq!(create_target(""), None);
+        assert_eq!(create_target("   "), None);
     }
 
     /// A vault with no `switcher.json`: notes, canvases, bases and
