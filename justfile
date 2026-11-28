@@ -34,15 +34,15 @@ gate_vault := env("SCORIA_GATE_VAULT", "")
 gate-check:
     @[ -n "{{gate_vault}}" ] || { echo "gate-check: set SCORIA_GATE_VAULT to the gate vault" >&2; exit 1; }
     just roundtrip "{{gate_vault}}"
-    tools/writer-gate/gate.sh check
+    bash tools/writer-gate/gate.sh check
 
 # The Writer gate's baseline snapshot of the deciding vault (run after a day's check)
 gate-baseline:
-    tools/writer-gate/gate.sh baseline
+    bash tools/writer-gate/gate.sh baseline
 
 # What the Writer gate run has snapshotted so far, and whether it can run at all
 gate-status:
-    tools/writer-gate/gate.sh status
+    bash tools/writer-gate/gate.sh status
 
 # ---- Build ---------------------------------------------------------------
 
