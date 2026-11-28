@@ -162,6 +162,68 @@ and `.claude/` in the vault is Claude Code's). New ones for this gate:
 - **Settings is a popout window in Obsidian 1.15.** A rect measured in the main window is not
   where its rows are ([[Development#Excluded files, 2026-11-16]]).
 
+## Day 1, 2026-11-27 and 28 — Files, Quick switcher, Command palette, Bookmarks, Search
+
+**Morning check.** Release build of HEAD `2ccda1f`, harness 16/16, no file moved since
+`snapshot-2026-11-09g`. **The Scoria half** was driven over the control socket in a headless sway
+(2026-11-27, 23:17–23:45); its follow-up checks ran on a copy of the vault as it stood after the
+Obsidian half, with the fixed build. **The Obsidian half** was done by hand on 2026-11-28,
+12:15–14:28, with notes and screenshots left in the vault.
+
+The kinds were agreed on 2026-11-28. Every **accepted** row is in the site's
+`differences.md` under *Panes and plugins*.
+
+| # | Difference | Kind |
+| --- | --- | --- |
+| D1 | New note (header and folder menu) opens a Rename modal; Obsidian focuses the inline title | accepted |
+| D2 | Renaming, moving or deleting an empty folder left the Files row on its old name until the next structural change | **fixed** (`ea98c81`, test `an_empty_folder_renamed_moved_or_trashed_is_a_structural_change`) |
+| D3 | The view header's breadcrumb draws the folder part higher than the note name | accepted |
+| D4 | New note from a folder's menu replaces the current tab; the header's New note opens a new tab | open: Obsidian's tab for it was not read; settle on day 2 |
+| D5 | The status bar keeps "*path* changed" after a file operation; Obsidian shows no such text | accepted |
+| D6 | Shift+Enter in the quick switcher put a newline in the query and created nothing | **fixed** (`ea98c81`, tests `shift_enter_creates_the_query_as_typed`, `typed_line_breaks_never_enter_a_single_line_field`) |
+| D7 | Settings > General names Obsidian 1.14.4 | accepted |
+| D8 | Settings > Command palette cannot add, remove or reorder a pin; Scoria reads pins (checked: Obsidian's pin is Scoria's first row) | accepted |
+| D9 | Search counts: Obsidian counts every highlighted occurrence (`line:(react next)` 2, Scoria 1; `section:(supabase postgres)` 9 against 5; `/PZ\d\d/` 50 against 27; `Pipeline` with case 11 against 10), and Scoria's `path:` says "0 results" over 2 files | accepted |
+| D10 | The quick switcher lists bookmarks in Obsidian (`Tech Stack#^055971`, with the bookmark icon); Scoria lists files and aliases only | accepted |
+| D11 | The quick switcher has no Ctrl+Enter (new tab) or Ctrl+Alt+Enter (to the right), and no footer naming the keys | accepted |
+| D12 | The switcher's rows are drawn differently: Obsidian prefixes the folder (`Archive/Gate D1 …`) where Scoria puts it on the right, an alias row is the alias over its note's name with a ↪ (Scoria: "alias of …"), and a create row is the query with "Enter to create" (Scoria: "No matching files. Enter to create.") | accepted |
+| D13 | Shift+Enter on a name that exists: Obsidian creates a numbered note (`Gate D1 Obsidian switched 2.md`; for `Tech` it gave `Untitled.md`), Scoria says "File already exists" | to fix |
+| D14 | Search does not look inside canvases: Obsidian lists both `.canvas` files for `pipeline` (8 files, 14 results; Scoria 6 files, 13) and for `/PZ\d\d/` | **fixed**: probed (`tools/obsidian-probe/canvas-search.mjs`, [[Specification#Search over canvases]]) and built the same way, card by card, with tests `a_canvas_is_searched_card_by_card_as_obsidian_does` and `a_canvas_name_counts_once_and_an_empty_canvas_still_has_a_name`; `pipeline` then read 14 results in 8 files in Scoria too |
+| D15 | With a note open, the palette lists Canvas: Convert to file… and Canvas: Jump to group, which Obsidian shows only on a canvas | accepted |
+| D16 | `tgl rd` ranks Toggle numbered list and Toggle light/dark mode the other way round | listed (equal scores, as under Slash commands) |
+
+**Matched.** Folders first under every sort; New folder's inline rename; the file menus on a
+note, a folder and a canvas; drag into a folder and back; the switcher's ranking of `tech`, Enter
+on an unresolved name creating it in the root and opening it in the current tab, Shift+Enter with
+a match creating the query, and a query with a `/` creating the missing folder; the empty
+palette as pins, then this session's recent commands, then A to Z, with hotkeys on the right;
+bookmarks opening in the current tab, the heading bookmark landing on `## Databases` (line 38),
+a group written as `type`, `ctime`, `items`, `title` and appended last, and an item dragged into
+a group shown nested in Scoria; search's per-file counts for a word and a phrase, the
+collapse switch and sort menu, both result menus' rows; Excluded files hiding `Archive/` and
+`"userIgnoreFilters": null` once the rule is deleted, written alike by both apps.
+
+**Bytes.** Every change since `snapshot-2026-11-09g` is a gesture of the day:
+
+- **Scoria, 2026-11-27:** `Gate D1 Scoria renamed.md`, `Gate D1 Scoria switched.md`,
+  `Archive/Gate D1 Scoria archived.md` (all empty), the empty folders `Gate D1 Scoria folder/`
+  and its `Sub/`, the `Gate D1 group` in `bookmarks.json`, and `app.json`'s
+  `"userIgnoreFilters": null`.
+- **Obsidian, 2026-11-28:** `parity_gate_day_1_ob_new_note.md`,
+  `parity_gate_day_1_ob_new_folder/` with `Gate D1 Obsidian archived.md` and `sub/`,
+  `note_to_drag.md`, `Gate D1 Obsidian switched.md` and `… switched 2.md`, `Tech.md`,
+  `Untitled.md`, `d1_path_containing_forward_slash/note.md`, `command-palette.json`
+  (`app:toggle-right-sidebar` pinned), the bookmarks reordered and `Gate D1 Obsidian group`
+  holding Report Engine, `app.json` rewritten to the same bytes after the exclusion was taken
+  out, and `appearance.json` and `core-plugins.json` rewritten byte-identical.
+- **You:** the three `d1_obsidian_*.md` notes and fourteen screenshots (two of them byte-identical copies
+  of another).
+- **A driving slip, reverted:** on 2026-11-27 the driver's select-all and typing landed in the
+  editor and overwrote `Report Engine.md`; it was restored from `snapshot-2026-11-09g` and
+  `cmp` found it byte-identical. Not a fault of either app.
+
+No byte moved that nobody touched.
+
 ## The verdict
 
 Not run yet.
@@ -171,3 +233,4 @@ Not run yet.
 | Day | Date | Scoria half | Obsidian half | Differences (kind) | Bytes moved, and their authors | Verdict |
 | --- | --- | --- | --- | --- | --- | --- |
 | 0 | — | — | — | — | baseline carried on from `snapshot-2026-11-09g` | — |
+| 1 | 2026-11-27/28 | socket, headless sway | by hand | D1–D16: 3 fixed (D2, D6, D14), 1 listed, 10 accepted, D13 to fix, D4 open; see [[#Day 1, 2026-11-27 and 28 — Files, Quick switcher, Command palette, Bookmarks, Search]] | all gestures of the day (Scoria, Obsidian, you); none unattributed; baseline `snapshot-2026-11-28` | passed |
