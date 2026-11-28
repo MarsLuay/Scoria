@@ -1482,6 +1482,17 @@ impl VaultState {
     }
 }
 
+impl VaultState {
+    /// The note a quick switcher's create already names, if one exists:
+    /// Obsidian opens it rather than making another (Shift+Enter on
+    /// `Alpha`, `alpha` or `Sub/Alpha`, `tools/obsidian-probe/
+    /// switcher-create.mjs`, Parity gate day 1, D13). The name resolves as a
+    /// link from the vault root does, so `Alpha.md` wins over `Sub/Alpha.md`.
+    pub fn switcher_existing(&self, name: &str) -> Option<String> {
+        self.cache().resolve(name, "").map(str::to_string)
+    }
+}
+
 impl reading::EmbedSource for VaultState {
     fn resolve(&self, linktext: &str, source_path: &str) -> Option<String> {
         self.cache()
@@ -4479,7 +4490,14 @@ impl Workspace {
                     }
                     SwitcherEvent::Create(name) => {
                         this.close_modal(window, cx);
-                        this.create_from_link(name, window, cx);
+                        let existing = this
+                            .state
+                            .as_ref()
+                            .and_then(|state| state.switcher_existing(name));
+                        match existing {
+                            Some(path) => this.open_file(path, None, cx),
+                            None => this.create_from_link(name, window, cx),
+                        }
                     }
                     SwitcherEvent::Close => this.close_modal(window, cx),
                 },
@@ -24078,6 +24096,34 @@ mod tests {
     /// has to redraw the Files tree: New folder's `Untitled` renamed to
     /// `Sub` kept its old row until something else changed (Parity gate
     /// day 1, D2).
+    #[test]
+    fn a_switcher_create_on_an_existing_name_opens_that_note() {
+        let (_dir, state) = vault();
+        for (path, text) in [
+            ("Alpha.md", "alpha\n"),
+            ("Sub/Alpha.md", "sub\n"),
+            ("Tech.md", "tech\n"),
+            ("Tech Stack.md", "stack\n"),
+            ("Two 2.md", "two\n"),
+        ] {
+            state.create_note(path, text).unwrap();
+        }
+        // What Obsidian 1.15 opened for each (`switcher-create.mjs`).
+        let existing = |q: &str| state.switcher_existing(q);
+        assert_eq!(
+            existing("Alpha").as_deref(),
+            Some("Alpha.md"),
+            "the root wins"
+        );
+        assert_eq!(existing("alpha").as_deref(), Some("Alpha.md"), "any case");
+        assert_eq!(existing("Sub/Alpha").as_deref(), Some("Sub/Alpha.md"));
+        assert_eq!(existing("Tech").as_deref(), Some("Tech.md"));
+        assert_eq!(existing("Two 2").as_deref(), Some("Two 2.md"));
+        // Only a name nothing answers is created.
+        assert_eq!(existing("Alp"), None);
+        assert_eq!(existing("Brand new"), None);
+    }
+
     #[test]
     fn an_empty_folder_renamed_moved_or_trashed_is_a_structural_change() {
         let (dir, state) = vault();
