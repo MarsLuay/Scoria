@@ -12602,3 +12602,8 @@ properties" as a main-area view.
   Add property; no edit was made in it).
 - What the linked Outline's `followCursor` does to its rows while the note's cursor moves.
 - Whether a row of the submenu is withheld when its core plugin is off.
+
+
+## Experimental Scoria community plugins (fork)
+
+Scoria-specific configuration uses `scoria-community-plugins.json` as a separate enabled-ID array under the configured vault configuration directory. A native plugin lives under `plugins/<id>/` with its ordinary manifest plus the `scoria` object (API version and active-note capabilities), and `scoria.wasm`. This is a new Scoria-only convention, not an observed Obsidian format. Existing Obsidian enable state is not used to authorize Scoria components. Commands are isolated under the `scoria-community:<id>:<command>` namespace to avoid core command collisions. See [the example](../../examples/community-plugin/README.md).
