@@ -3824,6 +3824,30 @@ the corpus at 1,008 of 1,009 and CommonMark at 652 of 652, `cargo fmt --check` a
 times before noticing. Nothing in the repo was touched, but a scratch vault was. Give each
 agent a scratch folder named after itself from the start.
 
+### 0.9.0, 2026-12-27
+
+The release branch was cut from `main` at `cfa32604`, 104 commits after the `v0.8.2` tag, and
+#239 was merged into it after. The minor number is for how much is in it and for one change of
+behaviour: community plugins (#236) and Git (#237) are off in every vault, those that used them
+before included, until they are allowed for that vault on this machine. The release notes open
+with it.
+
+`v0.8.2` was tagged on 2026-12-23 but its release was published only on 2026-12-27: GitHub gave
+the macOS build no runner, and the publish job needs all three builds. Running the failed job
+again (`gh run rerun <run> --failed`) got one at the second try.
+
+Left out: the outside pull requests #110, #117 and #130, which 0.8.2's entry had meant for
+0.9.0. A pull that ended in a merge conflict showed a blank error; #239 has it name the files.
+Nobody has tried Restricted mode or the Git question by hand on macOS or Windows.
+
+The release branch changes no app code. The releases page gains a section for 0.9.0. `main` was
+tried on a real vault before the tag. The site's copy of the page (`jig releases`) and the manual's paragraphs on Restricted mode and Git are commits in
+scoria-site.
+
+The gate on the branch: `cargo test --workspace --locked` passed 2,947 tests with none failed
+and 6 ignored, and `cargo fmt --check` was clean. `jig clippy-ci` and the launch check on the
+three runners were left to CI on the pull request.
+
 ### 0.8.2, 2026-12-23
 
 Cut from `main` at `338cc7e`, ten days after 0.8.1: 20 commits, none of them a merge. What a
