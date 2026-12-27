@@ -717,7 +717,7 @@ fn sweep_temps(file: &Path) {
     for entry in entries.flatten() {
         let other = entry.file_name();
         let other = other.to_string_lossy();
-        if other.starts_with(&prefix) && crate::is_config_temp(&other) {
+        if other.starts_with(&prefix) && crate::config_temp_pid(&other).is_some() {
             std::fs::remove_file(entry.path()).ok();
         }
     }
