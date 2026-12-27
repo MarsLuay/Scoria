@@ -9,6 +9,7 @@
 use super::layout::{Forces, Layout};
 use super::raster::{self, RasterJob, RasterKey, RASTER_EDGES, RASTER_NODES};
 use super::timelapse;
+mod screenshot;
 use crate::search::inputs;
 use crate::text_input::{InputEvent, TextInput};
 use crate::theme::Theme;

@@ -26,11 +26,13 @@
 //! that a disk that never answers (a mount gone away) cannot hold a
 //! termination without end.
 //!
-//! Layouts are compared with their keys' order ([`same_layout`]): moving a
-//! ribbon button only reorders `left-ribbon.hiddenItems`, and that is a
-//! change the file must get. What the window read is compared without it
-//! ([`LayoutBook`]), since Obsidian orders some keys otherwise than Scoria
-//! describes them and that difference is no change of anybody's.
+//! Layouts are compared as the config writer compares them
+//! ([`same_layout`], which is [`scoria_vault::layouts_equal`]), so the
+//! window and the file agree on what a change is: the key order of
+//! `left-ribbon.hiddenItems` counts (moving a ribbon button only reorders
+//! it, and the file must get that), and the order of any other map does
+//! not (Obsidian orders some keys otherwise than Scoria describes them, and
+//! that difference is no change of anybody's).
 
 use parking_lot::Mutex;
 use serde_json::Value;
@@ -72,21 +74,11 @@ fn file_turn(path: &Path) -> Turn {
     TURNS.lock().entry(path.to_path_buf()).or_default().clone()
 }
 
-/// Whether `a` and `b` are the same layout, their keys in the same order.
-/// `Value`'s own `==` passes over the order, even with `preserve_order`.
+/// Whether `a` and `b` are the same layout, as the file is to hold it:
+/// [`scoria_vault::layouts_equal`], the comparison the write itself makes,
+/// so a layout the window takes for a change is one the file takes too.
 pub(super) fn same_layout(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Object(a), Value::Object(b)) => {
-            a.len() == b.len()
-                && a.iter()
-                    .zip(b.iter())
-                    .all(|((ka, va), (kb, vb))| ka == kb && same_layout(va, vb))
-        }
-        (Value::Array(a), Value::Array(b)) => {
-            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_layout(a, b))
-        }
-        _ => a == b,
-    }
+    scoria_vault::layouts_equal(a, b)
 }
 
 /// The writes of one window's `workspace.json`, for as long as one vault
@@ -289,12 +281,9 @@ impl Shared {
 #[derive(Default)]
 pub(super) struct LayoutBook {
     /// The layout the window was given, read from the file (or a saved
-    /// workspace's, or the one a reload kept): compared without regard to
-    /// key order, since Scoria's description of what it read may order keys
-    /// otherwise than Obsidian wrote them.
+    /// workspace's, or the one a reload kept).
     read: Option<Value>,
-    /// The layout as described here that the file holds: compared with key
-    /// order.
+    /// The layout as described here that the file holds.
     holds: Option<Value>,
     /// The number of the last layout an answer or the main thread's own
     /// write put in the file: an answer for an older one changes nothing.
@@ -326,7 +315,11 @@ impl LayoutBook {
     pub fn file_holds(&mut self, fresh: &Value) -> bool {
         match &self.holds {
             Some(holds) => same_layout(holds, fresh),
-            None if self.read.as_ref() == Some(fresh) => {
+            None if self
+                .read
+                .as_ref()
+                .is_some_and(|read| same_layout(read, fresh)) =>
+            {
                 self.holds = Some(fresh.clone());
                 true
             }
@@ -559,11 +552,21 @@ mod tests {
         assert!(book.needs_baseline());
         assert!(!book.wants_write(&described));
         assert!(!book.needs_baseline());
-        // From then on the description is the baseline, with its order:
-        // the same keys reordered by the user is a change.
+        // From then on the description is the baseline. The order of a map
+        // that is not data is still no change; the ribbon's is.
         let reordered: Value = serde_json::from_str(r#"{"main":{"x":1},"left":{"y":2}}"#).unwrap();
-        assert!(book.wants_write(&reordered));
+        assert!(!book.wants_write(&reordered));
         assert!(!book.wants_write(&described));
+        let ribbon = |order: &str| -> Value {
+            serde_json::from_str(&format!(
+                r#"{{"left":{{"y":2}},"main":{{"x":1}},"left-ribbon":{{"hiddenItems":{order}}}}}"#
+            ))
+            .unwrap()
+        };
+        let mut book = LayoutBook::default();
+        book.loaded(Some(ribbon(r#"{"a":false,"b":false}"#)));
+        assert!(!book.wants_write(&ribbon(r#"{"a":false,"b":false}"#)));
+        assert!(book.wants_write(&ribbon(r#"{"b":false,"a":false}"#)));
     }
 
     #[test]
