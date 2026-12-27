@@ -18181,6 +18181,77 @@ Not run: a popout window, a file moved or deleted by another program, a file ope
 macOS and Windows. What Scoria tells its plugins of this is in [[#Scoria plugins (experimental)]],
 *Workspace events*.
 
+## Vault Git (Scoria's own)
+
+Not an Obsidian feature. The commands and the auto-sync setting are described in
+[[Development#Vault Git]]; this is when Git may run (2026-12-26).
+
+- **No Git process starts in a vault that is not allowed**, neither for auto-sync nor for a
+  command (`scoria-git:status`, `diff`, `commit`, `pull`, `push`, `sync`). `git status` alone runs
+  programs the vault's `.git/config` names. `scoria.autoSyncMinutes` is read by parsing
+  `.git/config` (or, in a linked worktree, the repository's), as `git config --local` would read it.
+- **The answer** is a file in Scoria's configuration folder, `git-allowed/<vault id>.json`:
+  `{"path": "<folder>", "folder": {"inode": …, "created": "…"}, "opened_as": […], "allowed": true}`.
+  `path` is the vault folder's with every symlink resolved. `folder` is what the file system says
+  it is: its inode and creation time (with the device number where there is no creation time, and
+  always on Windows). Unknown keys are kept.
+  - Only `allowed` being the literal `true`, in a record whose path and identity are this folder's,
+    is a yes. No record, a damaged one and one about another folder are a no; answering again
+    replaces it. A vault moved, copied or renamed asks again, and so does another folder put at a
+    path that was allowed.
+  - Accepted limit: where there is a creation time the device number is not compared, since Linux and
+    macOS can give a volume another one at each mount. Every volume of a kind has the same inode for
+    its root, so a vault that is the root of a volume, exchanged for another volume mounted at the
+    same path whose root carries the same creation time (which whoever makes the volume can write),
+    is taken for the one that was allowed.
+  - On a file system that gives a folder a new inode at each mount (FAT, some network shares) the
+    vault asks again after a mount.
+  - With the configuration folder inside the vault, or reached through a link in it, Git cannot be
+    allowed: whatever writes the vault could give the answer.
+- **Asking.** A Git command in a vault that is not allowed raises "Allow Git to run in this vault?",
+  with the folder's name on a line of its own and its path under it, and runs once allowed. Hidden
+  characters are shown as numbers, and a long name or path has its middle left out. The keyboard
+  starts on Cancel; for the first second, for a second after any key pressed in it, and for a second
+  after the keyboard moves onto Allow, only Escape and a click on Cancel are taken. The question is
+  above any notice, and never larger than the window: the text scrolls (wheel, Up, Down, Page Up,
+  Page Down) over buttons that stay, with "Scroll down for the rest" beside them while there is more. Where not even
+  the buttons and a few lines fit, as at the highest zoom in the smallest window, the question
+  scrolls as a whole. The question is in Scoria's own colours and font, whatever the vault's
+  theme, snippets and appearance settings say.
+- **Auto-sync** in a vault that is not allowed is off, and each opening says so in a notice that
+  names the command to answer with, `scoria-git:allow`.
+- **Taking it back.** `scoria-git:withdraw` removes the record and stops the timer. The record is
+  read again before each Git process, so another window stops too; a process that is running
+  finishes. So does a program that a hook left running in the background: Scoria waits a second for
+  its output once Git has exited, then goes on without it, and neither tracks nor stops it. "Remove from list" in the vault manager also removes the record, for a folder that is
+  gone as well.
+- **After a yes** the vault's hooks, filters, ssh command, credential helpers and signing work as
+  in a terminal, and later changes to its Git configuration are covered too. `core.fsmonitor` is the
+  one setting that stays off: it only makes Git faster.
+- **A yes is for the vault's own repository.** Git run in the vault also starts Git in repositories
+  inside it, with their configuration. No program of theirs is to run, whether the folder has just
+  arrived, an earlier commit took it in or it is a registered submodule. (Git may still read the
+  configuration of a submodule.)
+  - **Any folder that holds something named `.git`** (a folder, a file, a link, whatever is in it)
+    is left out of commit and sync as a whole. That includes later edits to files in it that were
+    tracked before the `.git` was there, and a submodule's new commit. The first three are named in
+    the notice, but not those the vault ignores. There is no limit to their number, except on macOS,
+    where their paths together may take half a megabyte; past that nothing is committed.
+  - Their names are the vault's words, and Git reads a path that starts with `:` as an instruction.
+    Each is given to Git behind `:(exclude,literal)`, and for the question which are ignored, on
+    which only the notice depends, behind `./`.
+  - Status and diff look at which commit such a folder is at and not at what changed in it
+    (`--ignore-submodules=dirty`). Fetch and push do not go into submodules
+    (`--no-recurse-submodules`).
+  - Pull and sync fetch first, and refuse the merge where both sides have moved a repository inside
+    the vault to another commit: to merge that, Git searches the inner repository and may start its
+    ssh command. The commit made before it stays; the merge is for a terminal.
+  - Accepted limit: a repository that arrives between the look and the `git add` right after it is
+    not left out.
+- No link, plugin, command-line flag, vault file or dedicated socket method gives the answer.
+  `state.vault` reports `git_allowed` and `git_auto_sync` (`off`, `waiting`, `on`). The full control
+  socket can still press the question's buttons with synthesized keys.
+
 ## Scoria plugins (experimental)
 
 Not an Obsidian format: these are names of Scoria's own. Decided 2026-12-11: a Scoria plugin

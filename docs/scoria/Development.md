@@ -91,6 +91,23 @@ the branch's upstream, then pushes. Git uses the existing repository configurati
 and credentials. Add files such as local workspace state to `.gitignore` before
 using Commit all changes if they belong only on the current machine.
 
+**Git runs only where it is allowed on this machine.** Git runs programs that a repository's own
+files name (hooks, filters, the ssh command, credential helpers), and a vault received from
+somebody can bring all of that. So the first Git command in a vault asks, and auto-sync does not
+start before the answer: a vault that is set to it opens with a notice instead. **Git: Allow Git in
+this vault...** asks without running anything, and **Git: Stop allowing Git in this vault** takes
+the answer back. The answer is per machine and folder, never in the vault; the rules are in
+[[Specification#Vault Git (Scoria's own)]].
+
+A folder in the vault that holds something named `.git` (a clone among the notes, a submodule) is
+left out as a whole: Commit all changes and Commit and sync name it in their notice and record
+neither a new commit of it nor edits to files in it, tracked before or not, and Git runs nothing in
+it. Commit those from a terminal, or add the folder to `.gitignore` to have it no longer named.
+Pull and sync refuse a merge where both sides moved such a repository. Git 2.27 or later is needed.
+
+A new `std::process::Command::new` fails CI's clippy (`clippy.toml`): each known one carries an
+`allow` with its reason. Git is started by `scoria_git` alone, with a `Permit`.
+
 Enable periodic commit and sync in a vault's local repository config and reopen
 the vault to apply the setting:
 
@@ -98,7 +115,8 @@ the vault to apply the setting:
 git config --local scoria.autoSyncMinutes 15
 ```
 
-Set the interval to `0` and reopen the vault to disable it. Pull can merge divergent
+Set the interval to `0` and reopen the vault to disable it. Scoria reads the setting itself, without
+running Git. Pull can merge divergent
 branches. If a merge conflicts, resolve it with Git before running sync again.
 
 ## Releases
@@ -172,8 +190,8 @@ display); `jig launch-check` builds the debug app and runs it.
 The same script then runs `crates/scoria-control/examples/smoke_check.rs` (2026-12-25), which is
 the only automated check of what the app crate does with a key or with another program's write:
 that crate has no gpui test harness, and Ctrl+Q saving nothing shipped in every release until it
-was driven by hand ([[#Unsaved canvas and base edits, 2026-12-24]]). It starts the app fourteen more
-times (thirteen on Windows), each on a throwaway vault with a configuration folder of its own (`SCORIA_CONFIG_DIR`), and
+was driven by hand ([[#Unsaved canvas and base edits, 2026-12-24]]). It starts the app fifteen more
+times (fourteen on Windows), each on a throwaway vault with a configuration folder of its own (`SCORIA_CONFIG_DIR`), and
 reads the files from the disk itself:
 
 | Check (`--only`) | Driven | Has to hold |
@@ -205,6 +223,11 @@ reads the files from the disk itself:
 | | Settings from the keyboard: "Exit Restricted mode", Enter on the question (Cancel), then again with Tab first | nothing changed by Cancel; then the command is there and the enabled list is the bytes it was |
 | | started again; "Turn on", then off once more | the command is there from the start, gone at once with "Turn on" |
 | | the vault copied beside itself and the copy opened | the notice again and no command, though the first vault is allowed |
+| `git-consent` | a vault that arrives with a `.git` folder asking for auto-sync and naming a hook and a file system monitor in the vault | the notice, `state.vault.git_allowed` false and `git_auto_sync` `waiting` |
+| | `scoria-git:commit`, Enter on the question (Cancel) | as before, and no program of the vault's ran |
+| | again with Tab and Enter in one `keys` | the question still open, the keyboard on Allow, nothing run |
+| | Enter once it takes an answer | the commit made, its hook run, `git_auto_sync` `on`, the notice gone |
+| | `scoria-git:withdraw`, `scoria-git:commit` | `waiting` again, and the question again |
 
 The quit key is sent as `secondary-q`, which gpui resolves to Cmd+Q on macOS and Ctrl+Q elsewhere,
 as the app binds it. Nothing waits a fixed time: each wait asks `state` or reads the file every

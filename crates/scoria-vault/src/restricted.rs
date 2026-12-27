@@ -214,7 +214,9 @@ impl Place {
     fn of(config: Option<&Path>, root: &Path) -> Result<Place, String> {
         let config = config.ok_or("there is no configuration folder to keep it in")?;
         let vault = std::fs::canonicalize(root).map_err(|e| format!("{}: {e}", root.display()))?;
-        if is_inside(config, &vault).map_err(|e| format!("{}: {e}", config.display()))? {
+        if is_inside(&config.join(FOLDER), &vault)
+            .map_err(|e| format!("{}: {e}", config.display()))?
+        {
             // A vault made of somebody's whole home, or a configuration
             // folder named by a relative path: whatever can write the
             // vault, a sync or a plugin, could write the answer.
@@ -428,14 +430,14 @@ fn passed(path: &Path) -> std::io::Result<Vec<PathBuf>> {
     Ok(found)
 }
 
-/// Whether what can write `vault` (canonical) could write the answers under
-/// `config`, or put others in their place: the configuration folder or the
-/// one of the answers is in the vault, as it is spelled, where its links
-/// lead, or at any link on the way there. A folder on the way is the vault
-/// by its path or by being the same folder, which another name for it (a
-/// bind mount, a share of this machine, another case) does not hide.
-fn is_inside(config: &Path, vault: &Path) -> std::io::Result<bool> {
-    let answers = std::path::absolute(config)?.join(FOLDER);
+/// Whether what can write `vault` (canonical) could write what is in
+/// `answers`, a folder in Scoria's configuration folder, or put something
+/// else in its place: either folder is in the vault, as it is spelled, where
+/// its links lead, or at any link on the way there. A folder on the way is
+/// the vault by its path or by being the same folder, which another name for
+/// it (a bind mount, a share of this machine, another case) does not hide.
+pub(crate) fn is_inside(answers: &Path, vault: &Path) -> std::io::Result<bool> {
+    let answers = std::path::absolute(answers)?;
     let vault_is = numbers(vault).ok();
     let is_vault =
         |folder: &Path| folder == vault || vault_is.is_some() && numbers(folder).ok() == vault_is;
