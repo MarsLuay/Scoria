@@ -9,6 +9,8 @@ struct NoteReaderWebView: UIViewRepresentable {
     let themeCss: String
     let vaultRootURL: URL?
     let pendingHeading: String?
+    let topSafeInset: CGFloat
+    let bottomSafeInset: CGFloat
     let onOpenInternalLink: (String) -> Void
     let onSelectTag: (String) -> Void
     let onConsumedPendingHeading: () -> Void
@@ -43,7 +45,9 @@ struct NoteReaderWebView: UIViewRepresentable {
         context.coordinator.onConsumedPendingHeading = onConsumedPendingHeading
         context.coordinator.pendingHeading = pendingHeading
 
-        let renderKey = "\(note.path)|\(note.html.hashValue)|\(settings?.hashToken ?? 0)|\(themeCss.hashValue)"
+        let topInsetPx = Int(max(0, topSafeInset).rounded())
+        let bottomInsetPx = Int(max(0, bottomSafeInset).rounded())
+        let renderKey = "\(note.path)|\(note.html.hashValue)|\(settings?.hashToken ?? 0)|\(themeCss.hashValue)|\(topInsetPx)|\(bottomInsetPx)"
         if context.coordinator.lastRenderKey != renderKey {
             context.coordinator.lastRenderKey = renderKey
             let doc = MarkdownDocumentHTML.wrap(
@@ -51,7 +55,9 @@ struct NoteReaderWebView: UIViewRepresentable {
                 info: info,
                 settings: settings,
                 themeCss: themeCss,
-                assetScheme: Self.assetScheme
+                assetScheme: Self.assetScheme,
+                topSafeInset: Double(topSafeInset),
+                bottomSafeInset: Double(bottomSafeInset)
             )
             webView.loadHTMLString(doc, baseURL: nil)
         } else if let heading = pendingHeading, !heading.isEmpty {

@@ -14,7 +14,9 @@ enum MarkdownDocumentHTML {
         info: VaultInfo,
         settings: MobileSettings? = nil,
         themeCss: String = "",
-        assetScheme: String
+        assetScheme: String,
+        topSafeInset: Double = 0,
+        bottomSafeInset: Double = 0
     ) -> String {
         let showTitle = settings?.showInlineTitle ?? true
         let propertiesMode = settings?.propertiesInDocument ?? "visible"
@@ -25,9 +27,18 @@ enum MarkdownDocumentHTML {
             note: note,
             mode: propertiesMode
         )
-        let titleHTML = showTitle
-            ? "<div class=\"inline-title\">\(escapeHTML(displayTitle(for: note.path)))</div>"
+        let noteTitle = displayTitle(for: note.path)
+        let hasDuplicateLeadingHeading: Bool = {
+            guard let first = note.headings.first, first.level == 1 else { return false }
+            let trimmedHeading = first.heading.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmedHeading.caseInsensitiveCompare(noteTitle) == .orderedSame else { return false }
+            return note.html.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("<h1")
+        }()
+        let titleHTML = (showTitle && !hasDuplicateLeadingHeading)
+            ? "<div class=\"inline-title\">\(escapeHTML(noteTitle))</div>"
             : ""
+        let topPadPx = Int(max(0, topSafeInset).rounded()) + 58
+        let bottomPadPx = Int(max(0, bottomSafeInset).rounded()) + 88
         let maxWidthRule = readable ? "max-width: 720px;" : "max-width: none;"
         let themeBlock = themeStylesBlock(for: themeMode)
         let bodyClass = switch themeMode {
@@ -76,7 +87,10 @@ enum MarkdownDocumentHTML {
           main.note-reader {
             \(maxWidthRule)
             margin: 0 auto;
-            padding: calc(env(safe-area-inset-top, 0px) + 60px) 20px calc(env(safe-area-inset-bottom, 0px) + 92px) 20px;
+            padding: max(\(topPadPx)px, calc(env(safe-area-inset-top, 0px) + 58px)) 20px max(\(bottomPadPx)px, calc(env(safe-area-inset-bottom, 0px) + 88px)) 20px;
+          }
+          article#note-body > :first-child {
+            margin-top: 0;
           }
           .inline-title {
             font-size: 1.75em;

@@ -621,6 +621,7 @@ private struct VaultWorkspaceShell: View {
                     ReaderBodyPane(
                         store: store,
                         info: info,
+                        safeAreaInsets: proxy.safeAreaInsets,
                         onOpenDrawer: {
                             withAnimation(springAnim) {
                                 store.isRightDrawerOpen = false
@@ -1071,6 +1072,7 @@ private struct TopReaderHeader: View {
 private struct ReaderBodyPane: View {
     @ObservedObject var store: VaultStore
     let info: VaultInfo
+    let safeAreaInsets: EdgeInsets
     let onOpenDrawer: () -> Void
 
     var body: some View {
@@ -1086,6 +1088,8 @@ private struct ReaderBodyPane: View {
                 themeCss: store.themeCss,
                 vaultRootURL: store.activeURL,
                 pendingHeading: store.pendingHeadingScroll,
+                topSafeInset: safeAreaInsets.top,
+                bottomSafeInset: safeAreaInsets.bottom,
                 onOpenInternalLink: { linktext in
                     store.openInternalLink(linktext)
                 },

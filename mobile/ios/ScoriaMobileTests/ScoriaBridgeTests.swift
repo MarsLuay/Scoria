@@ -77,6 +77,17 @@ final class ScoriaBridgeTests: XCTestCase {
         let wrapped = MarkdownDocumentHTML.wrap(note: indexNote, info: info, assetScheme: "scoria-vault")
         XCTAssertTrue(wrapped.contains("Properties (2)"))
         XCTAssertTrue(wrapped.contains("internal-embed"))
+        XCTAssertFalse(wrapped.contains("<div class=\"inline-title\">Index</div>"))
+
+        let insetWrapped = MarkdownDocumentHTML.wrap(
+            note: basaltNote,
+            info: info,
+            assetScheme: "scoria-vault",
+            topSafeInset: 59,
+            bottomSafeInset: 34
+        )
+        XCTAssertTrue(insetWrapped.contains("max(117px,"))
+        XCTAssertTrue(insetWrapped.contains("max(122px,"))
     }
 
     func testEditorPreservesCrlfAndBomAcrossToolbarEditsAndUndoRedo() throws {

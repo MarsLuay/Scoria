@@ -31,6 +31,8 @@ fun NoteReaderWebView(
     themeCss: String,
     vaultRootPath: String?,
     pendingHeading: String?,
+    topSafeInsetDp: Int = 0,
+    bottomSafeInsetDp: Int = 0,
     onOpenInternalLink: (String) -> Unit,
     onSelectTag: (String) -> Unit,
     onConsumedPendingHeading: () -> Unit,
@@ -109,10 +111,17 @@ fun NoteReaderWebView(
             }
         },
         update = { webView ->
-            val key = "${note.path}|${note.html.hashCode()}|${settings?.hashCode() ?: 0}|${themeCss.hashCode()}"
+            val key = "${note.path}|${note.html.hashCode()}|${settings?.hashCode() ?: 0}|${themeCss.hashCode()}|$topSafeInsetDp|$bottomSafeInsetDp"
             if (stateHolder.lastRenderKey != key) {
                 stateHolder.lastRenderKey = key
-                val htmlDoc = MarkdownHtmlBuilder.wrap(note, info, settings = settings, themeCss = themeCss)
+                val htmlDoc = MarkdownHtmlBuilder.wrap(
+                    note = note,
+                    info = info,
+                    settings = settings,
+                    themeCss = themeCss,
+                    topSafeInsetDp = topSafeInsetDp,
+                    bottomSafeInsetDp = bottomSafeInsetDp,
+                )
                 webView.loadDataWithBaseURL(
                     "https://scoria.local/",
                     htmlDoc,

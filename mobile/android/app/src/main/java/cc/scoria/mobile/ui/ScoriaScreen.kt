@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -1003,6 +1004,9 @@ private fun VaultWorkspaceShell(
                                 .padding(top = 56.dp),
                         )
                     } else if (activeNote != null) {
+                        val safePadding = WindowInsets.safeDrawing.asPaddingValues()
+                        val topInsetDp = safePadding.calculateTopPadding().value.roundToInt()
+                        val bottomInsetDp = safePadding.calculateBottomPadding().value.roundToInt()
                         NoteReaderWebView(
                             note = activeNote,
                             info = info,
@@ -1010,6 +1014,8 @@ private fun VaultWorkspaceShell(
                             themeCss = state.themeCss,
                             vaultRootPath = state.activeRootPath,
                             pendingHeading = state.pendingHeadingScroll,
+                            topSafeInsetDp = topInsetDp,
+                            bottomSafeInsetDp = bottomInsetDp,
                             onOpenInternalLink = onOpenInternalLink,
                             onSelectTag = { tag ->
                                 onSelectDrawerTab(DrawerTab.SEARCH)

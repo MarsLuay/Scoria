@@ -26,6 +26,8 @@ object MarkdownHtmlBuilder {
         settings: MobileSettings? = null,
         themeCss: String = "",
         assetBaseUrl: String = ASSET_BASE_URL,
+        topSafeInsetDp: Int = 0,
+        bottomSafeInsetDp: Int = 0,
     ): String {
         val showTitle = settings?.showInlineTitle ?: true
         val propertiesMode = settings?.propertiesInDocument ?: "visible"
@@ -33,11 +35,19 @@ object MarkdownHtmlBuilder {
         val themeMode = settings?.theme ?: info.theme ?: "system"
 
         val propertiesHtml = renderProperties(note, propertiesMode)
-        val titleHtml = if (showTitle) {
-            "<div class=\"inline-title\">${escapeHtml(displayTitle(note.path))}</div>"
+        val noteTitle = displayTitle(note.path)
+        val firstHeading = note.headings.firstOrNull()
+        val hasDuplicateLeadingHeading = firstHeading != null &&
+            firstHeading.level == 1 &&
+            firstHeading.heading.trim().equals(noteTitle, ignoreCase = true) &&
+            note.html.trimStart().startsWith("<h1", ignoreCase = true)
+        val titleHtml = if (showTitle && !hasDuplicateLeadingHeading) {
+            "<div class=\"inline-title\">${escapeHtml(noteTitle)}</div>"
         } else {
             ""
         }
+        val topPadPx = maxOf(0, topSafeInsetDp) + 60
+        val bottomPadPx = maxOf(0, bottomSafeInsetDp) + 92
         val maxWidthRule = if (readable) "max-width: 720px;" else "max-width: none;"
         val themeBlock = themeStylesBlock(themeMode)
         val bodyClass = when (themeMode) {
@@ -84,7 +94,10 @@ object MarkdownHtmlBuilder {
           main.note-reader {
             $maxWidthRule
             margin: 0 auto;
-            padding: 64px 20px 96px 20px;
+            padding: ${topPadPx}px 20px ${bottomPadPx}px 20px;
+          }
+          article#note-body > :first-child {
+            margin-top: 0;
           }
           .inline-title {
             font-size: 1.75em;
