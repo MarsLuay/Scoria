@@ -20,10 +20,33 @@ object MarkdownHtmlBuilder {
         return if (last.endsWith(".md")) last.dropLast(3) else last
     }
 
-    fun wrap(note: NoteView, info: VaultInfo, assetBaseUrl: String = ASSET_BASE_URL): String {
-        val propertiesHtml = renderProperties(note.properties)
-        val titleText = displayTitle(note.path)
-        val maxWidthRule = if (info.readableLineLength) "max-width: 720px;" else "max-width: none;"
+    fun wrap(
+        note: NoteView,
+        info: VaultInfo,
+        settings: MobileSettings? = null,
+        themeCss: String = "",
+        assetBaseUrl: String = ASSET_BASE_URL,
+    ): String {
+        val showTitle = settings?.showInlineTitle ?: true
+        val propertiesMode = settings?.propertiesInDocument ?: "visible"
+        val readable = settings?.readableLineLength ?: info.readableLineLength
+        val themeMode = settings?.theme ?: info.theme ?: "system"
+
+        val propertiesHtml = renderProperties(note, propertiesMode)
+        val titleHtml = if (showTitle) {
+            "<div class=\"inline-title\">${escapeHtml(displayTitle(note.path))}</div>"
+        } else {
+            ""
+        }
+        val maxWidthRule = if (readable) "max-width: 720px;" else "max-width: none;"
+        val themeBlock = themeStylesBlock(themeMode)
+        val bodyClass = when (themeMode) {
+            "moonstone" -> "theme-light"
+            "obsidian" -> "theme-dark"
+            else -> ""
+        }
+        val safeCustomCss = themeCss.replace("</style", "<\\/style")
+
         val embedsJson = ScoriaJson.codec.encodeToString(
             note.embeds.map {
                 EmbedPayload(
@@ -47,31 +70,7 @@ object MarkdownHtmlBuilder {
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
         <style>
-          :root {
-            color-scheme: light dark;
-            --bg: #ffffff;
-            --fg: #221f1f;
-            --muted: #6b6b6b;
-            --surface: #f5f4f2;
-            --border: rgba(34, 31, 31, 0.12);
-            --accent: #ff5721;
-            --accent-soft: rgba(255, 87, 33, 0.12);
-            --code-bg: #f3f1ee;
-            --callout-bg: rgba(255, 87, 33, 0.08);
-          }
-          @media (prefers-color-scheme: dark) {
-            :root {
-              --bg: #1a1918;
-              --fg: #ece9e6;
-              --muted: #9e9a95;
-              --surface: #252321;
-              --border: rgba(255, 255, 255, 0.12);
-              --accent: #ff6f21;
-              --accent-soft: rgba(255, 111, 33, 0.16);
-              --code-bg: #262422;
-              --callout-bg: rgba(255, 111, 33, 0.12);
-            }
-          }
+          $themeBlock
           * { box-sizing: border-box; }
           html, body {
             margin: 0;
@@ -79,7 +78,7 @@ object MarkdownHtmlBuilder {
             background: var(--bg);
             color: var(--fg);
             font-family: sans-serif;
-            font-size: 16px;
+            font-size: var(--font-text-size, 16px);
             line-height: 1.65;
           }
           main.note-reader {
@@ -88,7 +87,7 @@ object MarkdownHtmlBuilder {
             padding: 14px 18px 80px 18px;
           }
           .inline-title {
-            font-size: 1.75rem;
+            font-size: 1.75em;
             font-weight: 700;
             line-height: 1.25;
             margin: 0 0 14px 0;
@@ -99,7 +98,7 @@ object MarkdownHtmlBuilder {
             border-radius: 10px;
             padding: 8px 12px;
             margin: 0 0 18px 0;
-            font-size: 0.9rem;
+            font-size: 0.9em;
           }
           details.metadata-container summary {
             cursor: pointer;
@@ -120,13 +119,13 @@ object MarkdownHtmlBuilder {
             color: var(--accent);
             border-radius: 999px;
             padding: 2px 9px;
-            font-size: 0.82rem;
+            font-size: 0.82em;
             font-weight: 500;
           }
           h1, h2, h3, h4, h5, h6 { line-height: 1.3; margin: 1.35em 0 0.55em 0; font-weight: 700; }
-          h1 { font-size: 1.55rem; }
-          h2 { font-size: 1.32rem; }
-          h3 { font-size: 1.15rem; }
+          h1 { font-size: 1.55em; }
+          h2 { font-size: 1.32em; }
+          h3 { font-size: 1.15em; }
           p { margin: 0 0 0.95em 0; }
           a { color: var(--accent); text-decoration: none; }
           a.internal-link { text-decoration: underline; text-decoration-color: rgba(255, 87, 33, 0.45); }
@@ -186,7 +185,7 @@ object MarkdownHtmlBuilder {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            font-size: 0.85rem;
+            font-size: 0.85em;
             font-weight: 600;
             color: var(--muted);
             margin-bottom: 6px;
@@ -198,7 +197,7 @@ object MarkdownHtmlBuilder {
             border: 1px dashed var(--border);
             border-radius: 8px;
             padding: 6px 10px;
-            font-size: 0.88rem;
+            font-size: 0.88em;
             color: var(--muted);
             margin: 6px 0;
           }
@@ -206,10 +205,13 @@ object MarkdownHtmlBuilder {
           li.task-list-item input[type="checkbox"] { margin-right: 6px; accent-color: var(--accent); }
           .heading-highlight { background: var(--accent-soft); border-radius: 6px; }
         </style>
+        <style id="scoria-vault-theme">
+        $safeCustomCss
+        </style>
         </head>
-        <body>
+        <body class="$bodyClass">
         <main class="note-reader">
-          <div class="inline-title">${escapeHtml(titleText)}</div>
+          $titleHtml
           $propertiesHtml
           <article id="note-body">
             ${note.html}
@@ -220,6 +222,10 @@ object MarkdownHtmlBuilder {
         <script>
         (function () {
           var assetBaseUrl = $baseUrlLiteral;
+          if (!document.body.classList.contains('theme-light') && !document.body.classList.contains('theme-dark')) {
+            var isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            document.body.classList.add(isDark ? 'theme-dark' : 'theme-light');
+          }
           var embeds = JSON.parse(document.getElementById('scoria-embeds').textContent || '[]');
           var resolvedLinks = JSON.parse(document.getElementById('scoria-links').textContent || '{}');
           var embedByTarget = Object.create(null);
@@ -323,9 +329,55 @@ object MarkdownHtmlBuilder {
         """.trimIndent()
     }
 
-    private fun renderProperties(properties: List<PropertyItem>): String {
-        if (properties.isEmpty()) return ""
-        val rows = properties.joinToString("\n") { item ->
+    private fun themeStylesBlock(themeMode: String): String {
+        val lightVars = """
+          --bg: #ffffff;
+          --fg: #221f1f;
+          --muted: #6b6b6b;
+          --surface: #f5f4f2;
+          --border: rgba(34, 31, 31, 0.12);
+          --accent: #ff5721;
+          --accent-soft: rgba(255, 87, 33, 0.14);
+          --code-bg: #f3f1ee;
+          --callout-bg: rgba(255, 87, 33, 0.09);
+        """.trimIndent()
+        val darkVars = """
+          --bg: #1a1918;
+          --fg: #ece9e6;
+          --muted: #9e9a95;
+          --surface: #252321;
+          --border: rgba(255, 255, 255, 0.12);
+          --accent: #ff6f21;
+          --accent-soft: rgba(255, 111, 33, 0.18);
+          --code-bg: #262422;
+          --callout-bg: rgba(255, 111, 33, 0.12);
+        """.trimIndent()
+
+        return when (themeMode) {
+            "moonstone" -> ":root { color-scheme: light;\n$lightVars\n}"
+            "obsidian" -> ":root { color-scheme: dark;\n$darkVars\n}"
+            else -> """
+            :root {
+              color-scheme: light dark;
+              $lightVars
+            }
+            @media (prefers-color-scheme: dark) {
+              :root {
+                $darkVars
+              }
+            }
+            """.trimIndent()
+        }
+    }
+
+    private fun renderProperties(note: NoteView, mode: String): String {
+        if (note.properties.isEmpty() || mode == "hidden") return ""
+        if (mode == "source") {
+            extractRawFrontmatterBlock(note.content)?.let { raw ->
+                return "<pre class=\"frontmatter-source\"><code>${escapeHtml(raw)}</code></pre>"
+            }
+        }
+        val rows = note.properties.joinToString("\n") { item ->
             val valueMarkup = when (item.valueType) {
                 "checkbox" -> {
                     val checked = if (item.values.firstOrNull() == "true") "checked" else ""
@@ -341,12 +393,21 @@ object MarkdownHtmlBuilder {
         }
         return """
         <details class="metadata-container" open>
-          <summary>Properties (${properties.size})</summary>
+          <summary>Properties (${note.properties.size})</summary>
           <div class="metadata-grid">
             $rows
           </div>
         </details>
         """.trimIndent()
+    }
+
+    private fun extractRawFrontmatterBlock(content: String): String? {
+        val normalized = content.removePrefix("\uFEFF").replace("\r\n", "\n")
+        if (!normalized.startsWith("---\n")) return null
+        val rest = normalized.removePrefix("---\n")
+        val endIdx = rest.indexOf("\n---")
+        if (endIdx < 0) return null
+        return "---\n${rest.substring(0, endIdx)}\n---"
     }
 
     private fun escapeHtml(text: String): String = text

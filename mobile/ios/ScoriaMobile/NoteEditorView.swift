@@ -71,6 +71,7 @@ struct NoteEditorView: View {
 
             MarkdownTextView(
                 text: state.text,
+                fontSize: CGFloat(store.settings?.baseFontSize ?? 15),
                 selStartUTF16: store.editorSelectionStartUTF16,
                 selEndUTF16: store.editorSelectionEndUTF16,
                 programmaticVersion: store.editorProgrammaticVersion,
@@ -145,6 +146,7 @@ private struct ToolbarIconButton: View {
 
 private struct MarkdownTextView: UIViewRepresentable {
     let text: String
+    let fontSize: CGFloat
     let selStartUTF16: Int
     let selEndUTF16: Int
     let programmaticVersion: Int
@@ -157,7 +159,7 @@ private struct MarkdownTextView: UIViewRepresentable {
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
         view.delegate = context.coordinator
-        view.font = UIFont.monospacedSystemFont(ofSize: 15, weight: .regular)
+        view.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         view.adjustsFontForContentSizeCategory = true
         view.autocapitalizationType = .sentences
         view.autocorrectionType = .default
@@ -173,6 +175,9 @@ private struct MarkdownTextView: UIViewRepresentable {
 
     func updateUIView(_ uiView: UITextView, context: Context) {
         context.coordinator.onTextOrSelectionChange = onTextOrSelectionChange
+        if uiView.font?.pointSize != fontSize {
+            uiView.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        }
         guard context.coordinator.appliedVersion != programmaticVersion else {
             return
         }

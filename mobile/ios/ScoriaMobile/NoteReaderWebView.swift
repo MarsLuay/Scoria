@@ -5,6 +5,8 @@ import WebKit
 struct NoteReaderWebView: UIViewRepresentable {
     let note: NoteView
     let info: VaultInfo
+    let settings: MobileSettings?
+    let themeCss: String
     let vaultRootURL: URL?
     let pendingHeading: String?
     let onOpenInternalLink: (String) -> Void
@@ -38,10 +40,16 @@ struct NoteReaderWebView: UIViewRepresentable {
         context.coordinator.onConsumedPendingHeading = onConsumedPendingHeading
         context.coordinator.pendingHeading = pendingHeading
 
-        let renderKey = "\(note.path)|\(note.html.hashValue)|\(info.readableLineLength)"
+        let renderKey = "\(note.path)|\(note.html.hashValue)|\(settings?.hashToken ?? 0)|\(themeCss.hashValue)"
         if context.coordinator.lastRenderKey != renderKey {
             context.coordinator.lastRenderKey = renderKey
-            let doc = MarkdownDocumentHTML.wrap(note: note, info: info, assetScheme: Self.assetScheme)
+            let doc = MarkdownDocumentHTML.wrap(
+                note: note,
+                info: info,
+                settings: settings,
+                themeCss: themeCss,
+                assetScheme: Self.assetScheme
+            )
             webView.loadHTMLString(doc, baseURL: nil)
         } else if let heading = pendingHeading, !heading.isEmpty {
             context.coordinator.scrollToHeading(heading, in: webView)

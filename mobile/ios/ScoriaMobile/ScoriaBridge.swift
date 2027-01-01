@@ -223,6 +223,74 @@ struct CommandItem: Codable, Equatable, Identifiable {
     }
 }
 
+struct MobileSettings: Codable, Equatable {
+    var theme: String
+    var cssTheme: String?
+    let availableThemes: [String]
+    var accentColor: String?
+    var baseFontSize: Int
+    var enabledCssSnippets: [String]
+    let availableSnippets: [String]
+    var readableLineLength: Bool
+    var strictLineBreaks: Bool
+    var showInlineTitle: Bool
+    var propertiesInDocument: String
+    var useTab: Bool
+    var tabSize: Int
+    var smartIndentList: Bool
+    var defaultViewMode: String
+
+    enum CodingKeys: String, CodingKey {
+        case theme
+        case cssTheme = "css_theme"
+        case availableThemes = "available_themes"
+        case accentColor = "accent_color"
+        case baseFontSize = "base_font_size"
+        case enabledCssSnippets = "enabled_css_snippets"
+        case availableSnippets = "available_snippets"
+        case readableLineLength = "readable_line_length"
+        case strictLineBreaks = "strict_line_breaks"
+        case showInlineTitle = "show_inline_title"
+        case propertiesInDocument = "properties_in_document"
+        case useTab = "use_tab"
+        case tabSize = "tab_size"
+        case smartIndentList = "smart_indent_list"
+        case defaultViewMode = "default_view_mode"
+    }
+}
+
+struct SettingsPatch: Encodable {
+    var theme: String?
+    var cssTheme: String?
+    var accentColor: String?
+    var baseFontSize: Int?
+    var enabledCssSnippets: [String]?
+    var readableLineLength: Bool?
+    var strictLineBreaks: Bool?
+    var showInlineTitle: Bool?
+    var propertiesInDocument: String?
+    var useTab: Bool?
+    var tabSize: Int?
+    var smartIndentList: Bool?
+    var defaultViewMode: String?
+
+    enum CodingKeys: String, CodingKey {
+        case theme
+        case cssTheme = "css_theme"
+        case accentColor = "accent_color"
+        case baseFontSize = "base_font_size"
+        case enabledCssSnippets = "enabled_css_snippets"
+        case readableLineLength = "readable_line_length"
+        case strictLineBreaks = "strict_line_breaks"
+        case showInlineTitle = "show_inline_title"
+        case propertiesInDocument = "properties_in_document"
+        case useTab = "use_tab"
+        case tabSize = "tab_size"
+        case smartIndentList = "smart_indent_list"
+        case defaultViewMode = "default_view_mode"
+    }
+}
+
 /// Errors raised by `ScoriaVaultSession` calls into `scoria-mobile`.
 enum ScoriaBridgeError: LocalizedError, Equatable {
     case ffiError(String)
@@ -409,5 +477,32 @@ final class ScoriaVaultSession {
         if !ok {
             throw ScoriaBridge.lastError(fallback: "Unable to create note \(relativePath)")
         }
+    }
+
+    func settings() throws -> MobileSettings {
+        try ScoriaBridge.decodeJSON(
+            scoria_mobile_settings_json(handle),
+            fallbackError: "Unable to read settings"
+        )
+    }
+
+    func updateSettings(_ patch: SettingsPatch) throws -> MobileSettings {
+        guard let data = try? JSONEncoder().encode(patch),
+              let json = String(data: data, encoding: .utf8) else {
+            throw ScoriaBridgeError.invalidJSON
+        }
+        return try json.withCString { cPatch in
+            try ScoriaBridge.decodeJSON(
+                scoria_mobile_update_settings_json(handle, cPatch),
+                fallbackError: "Unable to update settings"
+            )
+        }
+    }
+
+    func themeCss() throws -> String {
+        try ScoriaBridge.takeOwnedString(
+            scoria_mobile_theme_css(handle),
+            fallbackError: "Unable to read vault theme CSS"
+        )
     }
 }

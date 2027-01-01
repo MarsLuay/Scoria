@@ -92,6 +92,7 @@ private val ObsidianMobileToolbarActions = listOf(
 @Composable
 fun NoteEditorPane(
     state: EditorState,
+    fontSizeSp: Int,
     selStartUtf16: Int,
     selEndUtf16: Int,
     programmaticVersion: Int,
@@ -163,8 +164,8 @@ fun NoteEditorPane(
                 },
                 textStyle = TextStyle(
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 15.sp,
-                    lineHeight = 22.sp,
+                    fontSize = fontSizeSp.coerceIn(12, 28).sp,
+                    lineHeight = (fontSizeSp.coerceIn(12, 28) + 7).sp,
                     color = MaterialTheme.colorScheme.onSurface,
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),

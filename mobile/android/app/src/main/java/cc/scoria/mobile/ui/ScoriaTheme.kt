@@ -10,27 +10,42 @@ import androidx.compose.ui.graphics.Color
 private val ScoriaOrange = Color(0xFFFF5721)
 private val ScoriaShadow = Color(0xFFEE3300)
 
-private val LightColors = lightColorScheme(
-    primary = ScoriaOrange,
-    onPrimary = Color.White,
-    secondary = ScoriaShadow,
-    onSecondary = Color.White,
-)
-
-private val DarkColors = darkColorScheme(
-    primary = ScoriaOrange,
-    onPrimary = Color(0xFF1F1B1A),
-    secondary = ScoriaShadow,
-    onSecondary = Color.White,
-)
+private fun parseHexColorOrDefault(hex: String?, fallback: Color): Color {
+    val raw = hex?.trim()?.removePrefix("#") ?: return fallback
+    if (raw.length != 6) return fallback
+    return runCatching { Color(("FF$raw").toLong(16)) }.getOrDefault(fallback)
+}
 
 @Composable
 fun ScoriaTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: String = "system",
+    accentColorHex: String? = null,
     content: @Composable () -> Unit,
 ) {
+    val darkTheme = when (themeMode) {
+        "obsidian" -> true
+        "moonstone" -> false
+        else -> isSystemInDarkTheme()
+    }
+    val primary = parseHexColorOrDefault(accentColorHex, ScoriaOrange)
+    val scheme = if (darkTheme) {
+        darkColorScheme(
+            primary = primary,
+            onPrimary = Color(0xFF1F1B1A),
+            secondary = ScoriaShadow,
+            onSecondary = Color.White,
+        )
+    } else {
+        lightColorScheme(
+            primary = primary,
+            onPrimary = Color.White,
+            secondary = ScoriaShadow,
+            onSecondary = Color.White,
+        )
+    }
+
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = scheme,
         content = content,
     )
 }

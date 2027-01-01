@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import cc.scoria.mobile.MarkdownHtmlBuilder
+import cc.scoria.mobile.MobileSettings
 import cc.scoria.mobile.NoteView
 import cc.scoria.mobile.VaultInfo
 import java.io.File
@@ -26,6 +27,8 @@ import kotlinx.serialization.json.Json
 fun NoteReaderWebView(
     note: NoteView,
     info: VaultInfo,
+    settings: MobileSettings?,
+    themeCss: String,
     vaultRootPath: String?,
     pendingHeading: String?,
     onOpenInternalLink: (String) -> Unit,
@@ -105,10 +108,10 @@ fun NoteReaderWebView(
             }
         },
         update = { webView ->
-            val key = "${note.path}|${note.html.hashCode()}|${info.readableLineLength}"
+            val key = "${note.path}|${note.html.hashCode()}|${settings?.hashCode() ?: 0}|${themeCss.hashCode()}"
             if (stateHolder.lastRenderKey != key) {
                 stateHolder.lastRenderKey = key
-                val htmlDoc = MarkdownHtmlBuilder.wrap(note, info)
+                val htmlDoc = MarkdownHtmlBuilder.wrap(note, info, settings = settings, themeCss = themeCss)
                 webView.loadDataWithBaseURL(
                     "https://scoria.local/",
                     htmlDoc,

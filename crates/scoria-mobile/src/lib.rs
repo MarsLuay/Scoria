@@ -8,9 +8,11 @@
 
 pub mod editor;
 pub mod ffi;
+pub mod settings;
 
 pub use editor::EditorState;
 use editor::MobileEditor;
+pub use settings::{MobileSettings, SettingsPatch};
 
 use scoria_cache::{all_tags, index_markdown, note_properties, LinkResolver, MetadataCache};
 use scoria_commands::{hotkey_label, CommandRegistry};
@@ -477,6 +479,24 @@ impl MobileVault {
         self.read_note(&path)
     }
 
+    /// Returns the consolidated Obsidian appearance + editor settings snapshot.
+    pub fn settings(&self) -> MobileSettings {
+        settings::build_settings(&self.vault, &self.app, &self.appearance)
+    }
+
+    /// Patches `.obsidian/app.json` and `.obsidian/appearance.json` safely,
+    /// preserving unknown keys and returning the updated snapshot.
+    pub fn update_settings(&mut self, patch_json: &str) -> Result<MobileSettings, MobileError> {
+        let patch: SettingsPatch = serde_json::from_str(patch_json)
+            .map_err(|err| MobileError::Operation(format!("invalid settings JSON: {err}")))?;
+        settings::apply_patch(&self.vault, &mut self.app, &mut self.appearance, patch)
+    }
+
+    /// Assembles active Obsidian theme.css, enabled snippets, and root CSS variables.
+    pub fn theme_css(&self) -> String {
+        settings::build_theme_css(&self.vault, &self.appearance)
+    }
+
     /// Writes `content` to an existing or relative vault note path safely,
     /// refreshing the metadata cache for that file.
     pub fn write_note(&mut self, rel: &str, content: &str) -> Result<(), MobileError> {
@@ -703,6 +723,7 @@ fn is_mobile_executable(id: &str) -> bool {
         "command-palette:open"
             | "switcher:open"
             | "global-search:open"
+            | "app:open-settings"
             | "file-explorer:new-file"
             | "outline:open"
             | "backlink:open"
@@ -1010,5 +1031,66 @@ mod tests {
 
         let bold_hits = mv.list_commands("toggle bold", 10);
         assert_eq!(bold_hits[0].id, "editor:toggle-bold");
+    }
+
+    #[test]
+    fn settings_update_preserves_unknown_keys_and_assembles_theme_css() {
+        let dir = sample_vault();
+        std::fs::create_dir_all(dir.path().join(".obsidian/themes/Sienna")).unwrap();
+        std::fs::create_dir_all(dir.path().join(".obsidian/snippets")).unwrap();
+        std::fs::write(
+            dir.path().join(".obsidian/themes/Sienna/manifest.json"),
+            r#"{"name":"Sienna","version":"1.0.0"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join(".obsidian/themes/Sienna/theme.css"),
+            "body { letter-spacing: 0.01em; }",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join(".obsidian/snippets/compact.css"),
+            "h1 { margin-top: 0.5em; }",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join(".obsidian/appearance.json"),
+            r#"{"theme":"obsidian","unknownAppearanceKey":42}"#,
+        )
+        .unwrap();
+
+        let mut mv = MobileVault::open(dir.path()).unwrap();
+        let initial = mv.settings();
+        assert_eq!(initial.theme, "obsidian");
+        assert_eq!(initial.available_themes, vec!["Sienna"]);
+        assert_eq!(initial.available_snippets, vec!["compact"]);
+
+        let updated = mv
+            .update_settings(
+                r##"{
+                  "theme": "moonstone",
+                  "css_theme": "Sienna",
+                  "accent_color": "#ca2b27",
+                  "base_font_size": 18,
+                  "enabled_css_snippets": ["compact"],
+                  "show_inline_title": false
+                }"##,
+            )
+            .unwrap();
+        assert_eq!(updated.theme, "moonstone");
+        assert_eq!(updated.accent_color.as_deref(), Some("#ca2b27"));
+        assert_eq!(updated.base_font_size, 18);
+        assert!(!updated.show_inline_title);
+
+        let raw_appearance =
+            std::fs::read_to_string(dir.path().join(".obsidian/appearance.json")).unwrap();
+        assert!(raw_appearance.contains("unknownAppearanceKey"));
+        assert!(raw_appearance.contains("Sienna"));
+
+        let css = mv.theme_css();
+        assert!(css.contains("letter-spacing: 0.01em"));
+        assert!(css.contains("margin-top: 0.5em"));
+        assert!(css.contains("--interactive-accent: #ca2b27;"));
+        assert!(css.contains("--font-text-size: 18px;"));
     }
 }

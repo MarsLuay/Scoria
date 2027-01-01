@@ -115,5 +115,38 @@ class VaultModelTest {
         val commands = ScoriaJson.codec.decodeFromString<List<CommandItem>>(commandJson)
         assertEquals("editor:toggle-bold", commands.first().id)
         assertTrue(commands.first().pinned)
+
+        val settingsJson = """
+            {
+              "theme": "obsidian",
+              "css_theme": "Sienna",
+              "available_themes": ["Sienna"],
+              "accent_color": "#ca2b27",
+              "base_font_size": 18,
+              "enabled_css_snippets": ["compact"],
+              "available_snippets": ["compact"],
+              "readable_line_length": true,
+              "strict_line_breaks": false,
+              "show_inline_title": false,
+              "properties_in_document": "source",
+              "use_tab": true,
+              "tab_size": 4,
+              "smart_indent_list": true,
+              "default_view_mode": "preview"
+            }
+        """.trimIndent()
+        val settings = ScoriaJson.codec.decodeFromString<MobileSettings>(settingsJson)
+        assertEquals("obsidian", settings.theme)
+        assertEquals("#ca2b27", settings.accentColor)
+        assertEquals(18, settings.baseFontSize)
+
+        val themedHtml = MarkdownHtmlBuilder.wrap(
+            note = note,
+            info = info,
+            settings = settings,
+            themeCss = ":root { --interactive-accent: #ca2b27; }",
+        )
+        assertTrue(themedHtml.contains("theme-dark"))
+        assertTrue(themedHtml.contains("--interactive-accent: #ca2b27;"))
     }
 }

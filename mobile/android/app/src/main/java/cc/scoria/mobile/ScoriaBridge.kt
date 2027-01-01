@@ -3,6 +3,7 @@ package cc.scoria.mobile
 import java.io.Closeable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Serializable
@@ -142,6 +143,42 @@ data class CommandItem(
     val score: Double = 0.0,
 )
 
+@Serializable
+data class MobileSettings(
+    val theme: String = "system",
+    @SerialName("css_theme") val cssTheme: String? = null,
+    @SerialName("available_themes") val availableThemes: List<String> = emptyList(),
+    @SerialName("accent_color") val accentColor: String? = null,
+    @SerialName("base_font_size") val baseFontSize: Int = 16,
+    @SerialName("enabled_css_snippets") val enabledCssSnippets: List<String> = emptyList(),
+    @SerialName("available_snippets") val availableSnippets: List<String> = emptyList(),
+    @SerialName("readable_line_length") val readableLineLength: Boolean = true,
+    @SerialName("strict_line_breaks") val strictLineBreaks: Boolean = false,
+    @SerialName("show_inline_title") val showInlineTitle: Boolean = true,
+    @SerialName("properties_in_document") val propertiesInDocument: String = "visible",
+    @SerialName("use_tab") val useTab: Boolean = true,
+    @SerialName("tab_size") val tabSize: Int = 4,
+    @SerialName("smart_indent_list") val smartIndentList: Boolean = true,
+    @SerialName("default_view_mode") val defaultViewMode: String = "preview",
+)
+
+@Serializable
+data class SettingsPatch(
+    val theme: String? = null,
+    @SerialName("css_theme") val cssTheme: String? = null,
+    @SerialName("accent_color") val accentColor: String? = null,
+    @SerialName("base_font_size") val baseFontSize: Int? = null,
+    @SerialName("enabled_css_snippets") val enabledCssSnippets: List<String>? = null,
+    @SerialName("readable_line_length") val readableLineLength: Boolean? = null,
+    @SerialName("strict_line_breaks") val strictLineBreaks: Boolean? = null,
+    @SerialName("show_inline_title") val showInlineTitle: Boolean? = null,
+    @SerialName("properties_in_document") val propertiesInDocument: String? = null,
+    @SerialName("use_tab") val useTab: Boolean? = null,
+    @SerialName("tab_size") val tabSize: Int? = null,
+    @SerialName("smart_indent_list") val smartIndentList: Boolean? = null,
+    @SerialName("default_view_mode") val defaultViewMode: String? = null,
+)
+
 class ScoriaBridgeException(message: String) : Exception(message)
 
 internal object ScoriaJson {
@@ -206,6 +243,15 @@ object ScoriaNative {
 
     @JvmStatic
     external fun nativeCreateNote(handle: Long, relPath: String, content: String): Boolean
+
+    @JvmStatic
+    external fun nativeSettingsJson(handle: Long): String?
+
+    @JvmStatic
+    external fun nativeUpdateSettingsJson(handle: Long, patchJson: String): String?
+
+    @JvmStatic
+    external fun nativeThemeCss(handle: Long): String?
 }
 
 object ScoriaBridge {
@@ -313,6 +359,27 @@ class ScoriaVaultSession(rootPath: String) : Closeable {
         if (!ScoriaNative.nativeCreateNote(handle, relativePath, content)) {
             throw ScoriaBridge.lastErrorOrFallback("Unable to create note $relativePath")
         }
+    }
+
+    fun settings(): MobileSettings {
+        check(handle != 0L) { "Vault session has already been closed" }
+        val json = ScoriaNative.nativeSettingsJson(handle)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Unable to read settings")
+        return ScoriaJson.codec.decodeFromString(json)
+    }
+
+    fun updateSettings(patch: SettingsPatch): MobileSettings {
+        check(handle != 0L) { "Vault session has already been closed" }
+        val patchJson = ScoriaJson.codec.encodeToString(patch)
+        val json = ScoriaNative.nativeUpdateSettingsJson(handle, patchJson)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Unable to update settings")
+        return ScoriaJson.codec.decodeFromString(json)
+    }
+
+    fun themeCss(): String {
+        check(handle != 0L) { "Vault session has already been closed" }
+        return ScoriaNative.nativeThemeCss(handle)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Unable to read vault theme CSS")
     }
 
     override fun close() {

@@ -152,11 +152,13 @@ struct NoteTab: Identifiable, Equatable {
 private actor VaultSessionWorker {
     private var session: ScoriaVaultSession?
 
-    func openVault(at path: String) throws -> (VaultInfo, VaultListing, [VaultTreeNode], NoteView?) {
+    func openVault(at path: String) throws -> (VaultInfo, VaultListing, [VaultTreeNode], NoteView?, MobileSettings, String) {
         let newSession = try ScoriaVaultSession(rootPath: path)
         let info = try newSession.info()
         let listing = try newSession.listFiles()
         let tree = VaultTreeBuilder.build(from: listing)
+        let settings = try newSession.settings()
+        let themeCss = try newSession.themeCss()
         let initialNote: NoteView?
         if let entryPath = Self.defaultEntryNotePath(from: listing) {
             initialNote = try? newSession.readNote(at: entryPath)
@@ -164,7 +166,17 @@ private actor VaultSessionWorker {
             initialNote = nil
         }
         self.session = newSession
-        return (info, listing, tree, initialNote)
+        return (info, listing, tree, initialNote, settings, themeCss)
+    }
+
+    func updateSettings(_ patch: SettingsPatch) throws -> (VaultInfo, MobileSettings, String, String?) {
+        guard let session else {
+            throw ScoriaBridgeError.ffiError("No vault is currently open.")
+        }
+        let updated = try session.updateSettings(patch)
+        let info = try session.info()
+        let css = try session.themeCss()
+        return (info, updated, css, nil)
     }
 
     func listingSnapshot() throws -> (VaultInfo, VaultListing, [VaultTreeNode]) {
@@ -303,6 +315,9 @@ final class VaultStore: ObservableObject {
     @Published private(set) var commandItems: [CommandItem] = []
 
     @Published var showingNewNotePrompt = false
+    @Published var showingSettings = false
+    @Published private(set) var settings: MobileSettings?
+    @Published private(set) var themeCss = ""
 
     private let worker = VaultSessionWorker()
     private(set) var activeURL: URL?
@@ -332,6 +347,14 @@ final class VaultStore: ObservableObject {
     var activeTab: NoteTab? {
         guard let activeTabID else { return nil }
         return tabs.first(where: { $0.id == activeTabID })
+    }
+
+    var resolvedAccentColor: Color {
+        settings?.swiftUIAccentColor ?? Color(red: 1.0, green: 0.341, blue: 0.129)
+    }
+
+    var resolvedColorScheme: ColorScheme? {
+        settings?.preferredSwiftUIColorScheme
     }
 
     var filteredFiles: [FileEntry] {
@@ -402,6 +425,9 @@ final class VaultStore: ObservableObject {
         pendingHeadingScroll = nil
         isDrawerOpen = false
         isRightDrawerOpen = false
+        showingSettings = false
+        settings = nil
+        themeCss = ""
         errorMessage = nil
         Task {
             await worker.close()
@@ -624,6 +650,8 @@ final class VaultStore: ObservableObject {
             openQuickSwitcher()
         case "global-search:open":
             openSearchDrawer()
+        case "app:open-settings":
+            showingSettings = true
         case "file-explorer:new-file":
             showingNewNotePrompt = true
         case "outline:open":
@@ -840,10 +868,12 @@ final class VaultStore: ObservableObject {
                     self.isEditing = false
                     self.editorState = nil
                 }
-                let (info, listing, tree, initialNote) = try await worker.openVault(at: path)
+                let (info, listing, tree, initialNote, settings, css) = try await worker.openVault(at: path)
                 self.sessionInfo = info
                 self.listing = listing
                 self.treeNodes = tree
+                self.settings = settings
+                self.themeCss = css
                 self.recentVaultName = info.name
                 self.isLoading = false
 
@@ -872,6 +902,23 @@ final class VaultStore: ObservableObject {
                     self.releaseSecurityScope()
                 }
                 self.isLoading = false
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func applySettingsPatch(_ patch: SettingsPatch) {
+        errorMessage = nil
+        Task {
+            do {
+                let (info, updated, css, _) = try await worker.updateSettings(patch)
+                self.sessionInfo = info
+                self.settings = updated
+                self.themeCss = css
+                if !self.isEditing, let currentPath = self.activeNote?.path {
+                    self.activeNote = try await worker.readNote(at: currentPath)
+                }
+            } catch {
                 self.errorMessage = error.localizedDescription
             }
         }

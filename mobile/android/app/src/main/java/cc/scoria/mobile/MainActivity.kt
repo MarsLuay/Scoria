@@ -28,7 +28,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            ScoriaTheme {
+            ScoriaTheme(
+                themeMode = uiState.settings?.theme ?: "system",
+                accentColorHex = uiState.settings?.accentColor,
+            ) {
                 ScoriaAppScreen(
                     state = uiState,
                     onPickVault = { folderPicker.launch(null) },
@@ -69,6 +72,8 @@ class MainActivity : ComponentActivity() {
                     onSelectInspectorPanel = { viewModel.selectInspectorPanel(it) },
                     onShowNewNoteDialog = { viewModel.setNewNoteDialogVisible(it) },
                     onCreateNote = { viewModel.createAndOpenNote(it) },
+                    onShowSettings = { viewModel.setSettingsVisible(it) },
+                    onPatchSettings = { viewModel.applySettingsPatch(it) },
                 )
             }
         }

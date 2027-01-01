@@ -17,6 +17,7 @@
 		B161F4E033D21A942801C9C1 /* SearchAndPaletteViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D1E87A06BC7B16103CD3988 /* SearchAndPaletteViews.swift */; };
 		B3835087182AA89E4FA694C8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D7B2FA1C114681BF7D30D0A7 /* Assets.xcassets */; };
 		D32F3A1DB32F2C2289CFEF13 /* ScoriaMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9F64034C774715C176D8682 /* ScoriaMobileApp.swift */; };
+		E407A2ABEA3DFE4A198FED15 /* SettingsAndAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 238BBE807C1C218B947FFE47 /* SettingsAndAppearance.swift */; };
 		EB425ED38364878D039766BA /* ScoriaBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4189DF2059C17088DA626162 /* ScoriaBridge.swift */; };
 		EEB0F4319D27D0BCE9AFA614 /* VaultStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D93FEB594A4A83CA3695429 /* VaultStore.swift */; };
 /* End PBXBuildFile section */
@@ -32,6 +33,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		238BBE807C1C218B947FFE47 /* SettingsAndAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAndAppearance.swift; sourceTree = "<group>"; };
 		27FB87DB7B06FC6D62518290 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		36FDAB47909B96361F79CFAA /* NoteReaderWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteReaderWebView.swift; sourceTree = "<group>"; };
 		4189DF2059C17088DA626162 /* ScoriaBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoriaBridge.swift; sourceTree = "<group>"; };
@@ -74,6 +76,7 @@
 				4189DF2059C17088DA626162 /* ScoriaBridge.swift */,
 				B9F64034C774715C176D8682 /* ScoriaMobileApp.swift */,
 				8D1E87A06BC7B16103CD3988 /* SearchAndPaletteViews.swift */,
+				238BBE807C1C218B947FFE47 /* SettingsAndAppearance.swift */,
 				5D93FEB594A4A83CA3695429 /* VaultStore.swift */,
 			);
 			path = ScoriaMobile;
@@ -217,6 +220,7 @@
 				EB425ED38364878D039766BA /* ScoriaBridge.swift in Sources */,
 				D32F3A1DB32F2C2289CFEF13 /* ScoriaMobileApp.swift in Sources */,
 				B161F4E033D21A942801C9C1 /* SearchAndPaletteViews.swift in Sources */,
+				E407A2ABEA3DFE4A198FED15 /* SettingsAndAppearance.swift in Sources */,
 				EEB0F4319D27D0BCE9AFA614 /* VaultStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

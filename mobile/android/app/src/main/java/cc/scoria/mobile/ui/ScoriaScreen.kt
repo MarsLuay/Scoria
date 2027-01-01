@@ -48,6 +48,7 @@ import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -95,9 +96,11 @@ import cc.scoria.mobile.DrawerTab
 import cc.scoria.mobile.FileEntry
 import cc.scoria.mobile.InspectorPanel
 import cc.scoria.mobile.MarkdownHtmlBuilder
+import cc.scoria.mobile.MobileSettings
 import cc.scoria.mobile.NoteTab
 import cc.scoria.mobile.NoteView
 import cc.scoria.mobile.ScoriaBridge
+import cc.scoria.mobile.SettingsPatch
 import cc.scoria.mobile.VaultInfo
 import cc.scoria.mobile.VaultTreeNode
 import cc.scoria.mobile.VaultUiState
@@ -140,6 +143,8 @@ fun ScoriaAppScreen(
     onSelectInspectorPanel: (InspectorPanel) -> Unit,
     onShowNewNoteDialog: (Boolean) -> Unit,
     onCreateNote: (String) -> Unit,
+    onShowSettings: (Boolean) -> Unit,
+    onPatchSettings: (SettingsPatch) -> Unit,
 ) {
     val info = state.sessionInfo
     if (info == null) {
@@ -185,6 +190,8 @@ fun ScoriaAppScreen(
             onSelectInspectorPanel = onSelectInspectorPanel,
             onShowNewNoteDialog = onShowNewNoteDialog,
             onCreateNote = onCreateNote,
+            onShowSettings = onShowSettings,
+            onPatchSettings = onPatchSettings,
         )
     }
 
@@ -318,6 +325,8 @@ private fun VaultWorkspaceShell(
     onSelectInspectorPanel: (InspectorPanel) -> Unit,
     onShowNewNoteDialog: (Boolean) -> Unit,
     onCreateNote: (String) -> Unit,
+    onShowSettings: (Boolean) -> Unit,
+    onPatchSettings: (SettingsPatch) -> Unit,
 ) {
     val drawerState = rememberDrawerState(
         initialValue = if (state.activeNote == null) DrawerValue.Open else DrawerValue.Closed,
@@ -342,6 +351,10 @@ private fun VaultWorkspaceShell(
                     onNewNote = {
                         scope.launch { drawerState.close() }
                         onShowNewNoteDialog(true)
+                    },
+                    onOpenSettings = {
+                        scope.launch { drawerState.close() }
+                        onShowSettings(true)
                     },
                     onSelectDrawerTab = onSelectDrawerTab,
                     onSearchQueryChange = onSearchQueryChange,
@@ -451,6 +464,7 @@ private fun VaultWorkspaceShell(
                 if (state.isEditing && editorState != null) {
                     NoteEditorPane(
                         state = editorState,
+                        fontSizeSp = state.settings?.baseFontSize ?: 15,
                         selStartUtf16 = state.editorSelectionStartUtf16,
                         selEndUtf16 = state.editorSelectionEndUtf16,
                         programmaticVersion = state.editorProgrammaticVersion,
@@ -462,6 +476,8 @@ private fun VaultWorkspaceShell(
                     NoteReaderWebView(
                         note = activeNote,
                         info = info,
+                        settings = state.settings,
+                        themeCss = state.themeCss,
                         vaultRootPath = state.activeRootPath,
                         pendingHeading = state.pendingHeadingScroll,
                         onOpenInternalLink = onOpenInternalLink,
@@ -559,6 +575,15 @@ private fun VaultWorkspaceShell(
         )
     }
 
+    if (state.showingSettings) {
+        SettingsBottomSheet(
+            settings = state.settings,
+            info = info,
+            onPatch = onPatchSettings,
+            onDismiss = { onShowSettings(false) },
+        )
+    }
+
     if (state.showingInspectorSheet) {
         state.activeNote?.let { note ->
             NoteInspectorBottomSheet(
@@ -651,6 +676,7 @@ private fun VaultDrawerContent(
     onRefresh: () -> Unit,
     onCloseVault: () -> Unit,
     onNewNote: () -> Unit,
+    onOpenSettings: () -> Unit,
     onSelectDrawerTab: (DrawerTab) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onVaultSearchQueryChange: (String) -> Unit,
@@ -683,6 +709,9 @@ private fun VaultDrawerContent(
             }
             IconButton(onClick = onNewNote) {
                 Icon(Icons.Outlined.NoteAdd, contentDescription = "New note")
+            }
+            IconButton(onClick = onOpenSettings) {
+                Icon(Icons.Outlined.Settings, contentDescription = "Settings")
             }
             Box {
                 IconButton(onClick = { menuExpanded = true }) {

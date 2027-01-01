@@ -9,10 +9,34 @@ enum MarkdownDocumentHTML {
         let embeddedHtml: String?
     }
 
-    static func wrap(note: NoteView, info: VaultInfo, assetScheme: String) -> String {
-        let propertiesHTML = renderPropertiesSection(note.properties)
-        let titleText = displayTitle(for: note.path)
-        let maxWidthRule = info.readableLineLength ? "max-width: 720px;" : "max-width: none;"
+    static func wrap(
+        note: NoteView,
+        info: VaultInfo,
+        settings: MobileSettings? = nil,
+        themeCss: String = "",
+        assetScheme: String
+    ) -> String {
+        let showTitle = settings?.showInlineTitle ?? true
+        let propertiesMode = settings?.propertiesInDocument ?? "visible"
+        let readable = settings?.readableLineLength ?? info.readableLineLength
+        let themeMode = settings?.theme ?? info.theme ?? "system"
+
+        let propertiesHTML = renderPropertiesSection(
+            note: note,
+            mode: propertiesMode
+        )
+        let titleHTML = showTitle
+            ? "<div class=\"inline-title\">\(escapeHTML(displayTitle(for: note.path)))</div>"
+            : ""
+        let maxWidthRule = readable ? "max-width: 720px;" : "max-width: none;"
+        let themeBlock = themeStylesBlock(for: themeMode)
+        let bodyClass = switch themeMode {
+        case "moonstone": "theme-light"
+        case "obsidian": "theme-dark"
+        default: ""
+        }
+        let safeCustomCSS = themeCss.replacingOccurrences(of: "</style", with: "<\\/style")
+
         let embedsJSON = encodeJSONForScriptTag(note.embeds.map {
             EmbedPayload(
                 target: $0.target,
@@ -37,31 +61,7 @@ enum MarkdownDocumentHTML {
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
         <style>
-          :root {
-            color-scheme: light dark;
-            --bg: #ffffff;
-            --fg: #221f1f;
-            --muted: #6b6b6b;
-            --surface: #f5f4f2;
-            --border: rgba(34, 31, 31, 0.12);
-            --accent: #ff5721;
-            --accent-soft: rgba(255, 87, 33, 0.12);
-            --code-bg: #f3f1ee;
-            --callout-bg: rgba(255, 87, 33, 0.08);
-          }
-          @media (prefers-color-scheme: dark) {
-            :root {
-              --bg: #1a1918;
-              --fg: #ece9e6;
-              --muted: #9e9a95;
-              --surface: #252321;
-              --border: rgba(255, 255, 255, 0.12);
-              --accent: #ff6f21;
-              --accent-soft: rgba(255, 111, 33, 0.16);
-              --code-bg: #262422;
-              --callout-bg: rgba(255, 111, 33, 0.12);
-            }
-          }
+          \(themeBlock)
           * { box-sizing: border-box; }
           html, body {
             margin: 0;
@@ -69,7 +69,7 @@ enum MarkdownDocumentHTML {
             background: var(--bg);
             color: var(--fg);
             font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-            font-size: 16px;
+            font-size: var(--font-text-size, 16px);
             line-height: 1.65;
             -webkit-text-size-adjust: 100%;
           }
@@ -79,7 +79,7 @@ enum MarkdownDocumentHTML {
             padding: 14px 18px 80px 18px;
           }
           .inline-title {
-            font-size: 1.75rem;
+            font-size: 1.75em;
             font-weight: 700;
             line-height: 1.25;
             margin: 0 0 14px 0;
@@ -91,7 +91,7 @@ enum MarkdownDocumentHTML {
             border-radius: 10px;
             padding: 8px 12px;
             margin: 0 0 18px 0;
-            font-size: 0.9rem;
+            font-size: 0.9em;
           }
           details.metadata-container summary {
             cursor: pointer;
@@ -122,7 +122,7 @@ enum MarkdownDocumentHTML {
             color: var(--accent);
             border-radius: 999px;
             padding: 2px 9px;
-            font-size: 0.82rem;
+            font-size: 0.82em;
             font-weight: 500;
           }
           h1, h2, h3, h4, h5, h6 {
@@ -131,12 +131,12 @@ enum MarkdownDocumentHTML {
             font-weight: 700;
             scroll-margin-top: 16px;
           }
-          h1 { font-size: 1.55rem; }
-          h2 { font-size: 1.32rem; }
-          h3 { font-size: 1.15rem; }
+          h1 { font-size: 1.55em; }
+          h2 { font-size: 1.32em; }
+          h3 { font-size: 1.15em; }
           p { margin: 0 0 0.95em 0; }
           a { color: var(--accent); text-decoration: none; }
-          a.internal-link { text-decoration: underline; text-decoration-color: rgba(255, 87, 33, 0.45); }
+          a.internal-link { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 48%, transparent); }
           a.internal-link.is-unresolved { opacity: 0.62; }
           a.tag {
             display: inline-block;
@@ -160,10 +160,7 @@ enum MarkdownDocumentHTML {
             padding: 10px 14px;
             margin: 1em 0;
           }
-          .callout-title {
-            font-weight: 700;
-            margin-bottom: 4px;
-          }
+          .callout-title { font-weight: 700; margin-bottom: 4px; }
           pre {
             background: var(--code-bg);
             border: 1px solid var(--border);
@@ -213,7 +210,7 @@ enum MarkdownDocumentHTML {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            font-size: 0.85rem;
+            font-size: 0.85em;
             font-weight: 600;
             color: var(--muted);
             margin-bottom: 6px;
@@ -227,7 +224,7 @@ enum MarkdownDocumentHTML {
             border: 1px dashed var(--border);
             border-radius: 8px;
             padding: 6px 10px;
-            font-size: 0.88rem;
+            font-size: 0.88em;
             color: var(--muted);
             margin: 6px 0;
           }
@@ -239,10 +236,13 @@ enum MarkdownDocumentHTML {
             transition: background 0.6s ease;
           }
         </style>
+        <style id="scoria-vault-theme">
+        \(safeCustomCSS)
+        </style>
         </head>
-        <body>
+        <body class="\(bodyClass)">
         <main class="note-reader">
-          <div class="inline-title">\(escapeHTML(titleText))</div>
+          \(titleHTML)
           \(propertiesHTML)
           <article id="note-body">
             \(note.html)
@@ -253,6 +253,10 @@ enum MarkdownDocumentHTML {
         <script>
         (function () {
           var assetScheme = \(encodeJSONForScriptTag(assetScheme));
+          if (!document.body.classList.contains('theme-light') && !document.body.classList.contains('theme-dark')) {
+            var isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            document.body.classList.add(isDark ? 'theme-dark' : 'theme-light');
+          }
           var embeds = JSON.parse(document.getElementById('scoria-embeds').textContent || '[]');
           var resolvedLinks = JSON.parse(document.getElementById('scoria-links').textContent || '{}');
           var embedByTarget = Object.create(null);
@@ -363,9 +367,60 @@ enum MarkdownDocumentHTML {
         return last.hasSuffix(".md") ? String(last.dropLast(3)) : last
     }
 
-    private static func renderPropertiesSection(_ properties: [PropertyItem]) -> String {
-        guard !properties.isEmpty else { return "" }
-        let rows = properties.map { item in
+    private static func themeStylesBlock(for themeMode: String) -> String {
+        let lightVars = """
+          --bg: #ffffff;
+          --fg: #221f1f;
+          --muted: #6b6b6b;
+          --surface: #f5f4f2;
+          --border: rgba(34, 31, 31, 0.12);
+          --accent: #ff5721;
+          --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+          --code-bg: #f3f1ee;
+          --callout-bg: color-mix(in srgb, var(--accent) 9%, transparent);
+        """
+        let darkVars = """
+          --bg: #1a1918;
+          --fg: #ece9e6;
+          --muted: #9e9a95;
+          --surface: #252321;
+          --border: rgba(255, 255, 255, 0.12);
+          --accent: #ff6f21;
+          --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
+          --code-bg: #262422;
+          --callout-bg: color-mix(in srgb, var(--accent) 12%, transparent);
+        """
+
+        switch themeMode {
+        case "moonstone":
+            return ":root { color-scheme: light;\n\(lightVars)\n}"
+        case "obsidian":
+            return ":root { color-scheme: dark;\n\(darkVars)\n}"
+        default:
+            return """
+            :root {
+              color-scheme: light dark;
+              \(lightVars)
+            }
+            @media (prefers-color-scheme: dark) {
+              :root {
+                \(darkVars)
+              }
+            }
+            """
+        }
+    }
+
+    private static func renderPropertiesSection(note: NoteView, mode: String) -> String {
+        guard !note.properties.isEmpty else { return "" }
+        if mode == "hidden" {
+            return ""
+        }
+        if mode == "source", let rawYaml = extractRawFrontmatterBlock(note.content) {
+            return "<pre class=\"frontmatter-source\"><code>\(escapeHTML(rawYaml))</code></pre>"
+        }
+
+        let rows = note.properties.map { item in
             let valueMarkup: String
             switch item.valueType {
             case "checkbox":
@@ -386,12 +441,21 @@ enum MarkdownDocumentHTML {
 
         return """
         <details class="metadata-container" open>
-          <summary>Properties (\(properties.count))</summary>
+          <summary>Properties (\(note.properties.count))</summary>
           <div class="metadata-grid">
             \(rows)
           </div>
         </details>
         """
+    }
+
+    private static func extractRawFrontmatterBlock(_ content: String) -> String? {
+        let normalized = content.replacingOccurrences(of: "\u{feff}", with: "")
+            .replacingOccurrences(of: "\r\n", with: "\n")
+        guard normalized.hasPrefix("---\n") else { return nil }
+        let rest = String(normalized.dropFirst(4))
+        guard let closeRange = rest.range(of: "\n---") else { return nil }
+        return "---\n\(rest[..<closeRange.lowerBound])\n---"
     }
 
     private static func encodeJSONForScriptTag<T: Encodable>(_ value: T) -> String {

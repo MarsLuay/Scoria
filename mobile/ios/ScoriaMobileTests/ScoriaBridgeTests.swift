@@ -156,6 +156,55 @@ final class ScoriaBridgeTests: XCTestCase {
         XCTAssertEqual(createdHits.first?.path, "Notes/Andesite.md")
     }
 
+    func testSettingsUpdatePreservesKeysAndBuildsThemeCssThroughRustFFI() throws {
+        let root = try makeTempVault()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let appearanceURL = root.appendingPathComponent(".obsidian/appearance.json")
+        try """
+        {"theme":"obsidian","unknownKey":"keep"}
+        """.write(to: appearanceURL, atomically: true, encoding: .utf8)
+
+        let session = try ScoriaVaultSession(rootPath: root.path)
+        let initial = try session.settings()
+        XCTAssertEqual(initial.theme, "obsidian")
+
+        let updated = try session.updateSettings(
+            SettingsPatch(
+                theme: "moonstone",
+                accentColor: "#ca2b27",
+                baseFontSize: 19,
+                showInlineTitle: false,
+                propertiesInDocument: "source"
+            )
+        )
+        XCTAssertEqual(updated.theme, "moonstone")
+        XCTAssertEqual(updated.accentColor, "#ca2b27")
+        XCTAssertEqual(updated.baseFontSize, 19)
+        XCTAssertFalse(updated.showInlineTitle)
+        XCTAssertEqual(updated.propertiesInDocument, "source")
+
+        let rawAppearance = try String(contentsOf: appearanceURL, encoding: .utf8)
+        XCTAssertTrue(rawAppearance.contains("unknownKey"))
+
+        let css = try session.themeCss()
+        XCTAssertTrue(css.contains("--interactive-accent: #ca2b27;"))
+        XCTAssertTrue(css.contains("--font-text-size: 19px;"))
+
+        let note = try session.readNote(at: "Index.md")
+        let info = try session.info()
+        let wrapped = MarkdownDocumentHTML.wrap(
+            note: note,
+            info: info,
+            settings: updated,
+            themeCss: css,
+            assetScheme: "scoria-vault"
+        )
+        XCTAssertFalse(wrapped.contains("<div class=\"inline-title\">"))
+        XCTAssertTrue(wrapped.contains("frontmatter-source"))
+        XCTAssertTrue(wrapped.contains("theme-light"))
+    }
+
     func testMissingVaultSurfacesRustErrorMessage() {
         let missing = FileManager.default.temporaryDirectory
             .appendingPathComponent("scoria-missing-\(UUID().uuidString)")

@@ -472,6 +472,60 @@ pub unsafe extern "C" fn scoria_mobile_editor_close(vault: *mut MobileVault) {
     }
 }
 
+/// Returns JSON describing consolidated mobile settings (`MobileSettings`).
+///
+/// # Safety
+/// `vault` must be `NULL` or a live handle from `scoria_mobile_open`.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_settings_json(vault: *const MobileVault) -> *mut c_char {
+    let Some(vault) = vault.as_ref() else {
+        set_last_error("null vault handle");
+        return ptr::null_mut();
+    };
+    to_json_c_string(&vault.settings())
+}
+
+/// Applies a JSON `SettingsPatch`, updates `.obsidian/{app,appearance}.json`
+/// safely, and returns updated JSON (`MobileSettings`).
+///
+/// # Safety
+/// `vault` must be `NULL` or a live exclusive handle from `scoria_mobile_open`;
+/// `patch_json_utf8` must be `NULL` or a valid NUL-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_update_settings_json(
+    vault: *mut MobileVault,
+    patch_json_utf8: *const c_char,
+) -> *mut c_char {
+    let Some(vault) = vault.as_mut() else {
+        set_last_error("null vault handle");
+        return ptr::null_mut();
+    };
+    let Ok(patch) = read_c_str(patch_json_utf8, "patch_json_utf8") else {
+        return ptr::null_mut();
+    };
+    match vault.update_settings(patch) {
+        Ok(settings) => to_json_c_string(&settings),
+        Err(err) => {
+            set_last_error(err.to_string());
+            ptr::null_mut()
+        }
+    }
+}
+
+/// Returns assembled CSS (active community theme, enabled snippets, and root tokens).
+///
+/// # Safety
+/// `vault` must be `NULL` or a live handle from `scoria_mobile_open`.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_theme_css(vault: *const MobileVault) -> *mut c_char {
+    let Some(vault) = vault.as_ref() else {
+        set_last_error("null vault handle");
+        return ptr::null_mut();
+    };
+    clear_last_error();
+    into_c_string(vault.theme_css())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -542,6 +596,21 @@ mod tests {
             scoria_mobile_string_free(ed_save_ptr);
 
             scoria_mobile_editor_close(vault);
+
+            let patch_c = CString::new(r#"{"theme":"obsidian","base_font_size":19}"#).unwrap();
+            let set_ptr = scoria_mobile_update_settings_json(vault, patch_c.as_ptr());
+            assert!(!set_ptr.is_null());
+            let set_json = CStr::from_ptr(set_ptr).to_str().unwrap();
+            assert!(set_json.contains("\"theme\":\"obsidian\""));
+            assert!(set_json.contains("\"base_font_size\":19"));
+            scoria_mobile_string_free(set_ptr);
+
+            let css_ptr = scoria_mobile_theme_css(vault);
+            assert!(!css_ptr.is_null());
+            let css = CStr::from_ptr(css_ptr).to_str().unwrap();
+            assert!(css.contains("--font-text-size: 19px;"));
+            scoria_mobile_string_free(css_ptr);
+
             scoria_mobile_free(vault);
         }
     }

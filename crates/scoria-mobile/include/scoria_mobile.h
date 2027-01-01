@@ -73,6 +73,13 @@ char *scoria_mobile_editor_action_json(
 char *scoria_mobile_editor_save_json(ScoriaMobileVault *vault);
 void scoria_mobile_editor_close(ScoriaMobileVault *vault);
 
+char *scoria_mobile_settings_json(const ScoriaMobileVault *vault);
+char *scoria_mobile_update_settings_json(
+    ScoriaMobileVault *vault,
+    const char *patch_json_utf8
+);
+char *scoria_mobile_theme_css(const ScoriaMobileVault *vault);
+
 #ifdef __cplusplus
 }
 #endif

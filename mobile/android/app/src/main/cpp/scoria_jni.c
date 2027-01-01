@@ -306,3 +306,47 @@ Java_cc_scoria_mobile_ScoriaNative_nativeCreateNote(
     (*env)->ReleaseStringUTFChars(env, rel_path, c_rel);
     return ok ? JNI_TRUE : JNI_FALSE;
 }
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeSettingsJson(JNIEnv *env, jclass clazz, jlong handle) {
+    (void)clazz;
+    if (handle == 0) {
+        return NULL;
+    }
+    return take_owned_string(
+        env,
+        scoria_mobile_settings_json((const ScoriaMobileVault *)(intptr_t)handle)
+    );
+}
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeUpdateSettingsJson(
+    JNIEnv *env,
+    jclass clazz,
+    jlong handle,
+    jstring patch_json
+) {
+    (void)clazz;
+    if (handle == 0 || patch_json == NULL) {
+        return NULL;
+    }
+    const char *c_patch = (*env)->GetStringUTFChars(env, patch_json, NULL);
+    if (c_patch == NULL) {
+        return NULL;
+    }
+    char *json = scoria_mobile_update_settings_json((ScoriaMobileVault *)(intptr_t)handle, c_patch);
+    (*env)->ReleaseStringUTFChars(env, patch_json, c_patch);
+    return take_owned_string(env, json);
+}
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeThemeCss(JNIEnv *env, jclass clazz, jlong handle) {
+    (void)clazz;
+    if (handle == 0) {
+        return NULL;
+    }
+    return take_owned_string(
+        env,
+        scoria_mobile_theme_css((const ScoriaMobileVault *)(intptr_t)handle)
+    );
+}

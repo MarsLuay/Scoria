@@ -88,6 +88,9 @@ data class VaultUiState(
     val showingInspectorSheet: Boolean = false,
     val inspectorPanel: InspectorPanel = InspectorPanel.OUTLINE,
     val showingNewNoteDialog: Boolean = false,
+    val showingSettings: Boolean = false,
+    val settings: MobileSettings? = null,
+    val themeCss: String = "",
     val selectedFile: FileEntry? = null,
 ) {
     val activeTab: NoteTab?
@@ -188,6 +191,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 commandItems = emptyList(),
                 showingInspectorSheet = false,
                 showingNewNoteDialog = false,
+                showingSettings = false,
+                settings = null,
+                themeCss = "",
                 selectedFile = null,
             )
         }
@@ -234,6 +240,45 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setNewNoteDialogVisible(visible: Boolean) {
         _uiState.update { it.copy(showingNewNoteDialog = visible) }
+    }
+
+    fun setSettingsVisible(visible: Boolean) {
+        _uiState.update { it.copy(showingSettings = visible) }
+    }
+
+    fun applySettingsPatch(patch: SettingsPatch) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        val session = activeSession ?: error("No vault is currently open.")
+                        val updated = session.updateSettings(patch)
+                        val info = session.info()
+                        val css = session.themeCss()
+                        val notePath = _uiState.value.activeNote?.path
+                        val refreshedNote = if (!_uiState.value.isEditing && notePath != null) {
+                            runCatching { session.readNote(notePath) }.getOrNull()
+                        } else {
+                            null
+                        }
+                        Pair(Pair(info, updated), Pair(css, refreshedNote))
+                    }
+                }
+            }
+            result.onSuccess { (meta, rest) ->
+                _uiState.update { state ->
+                    state.copy(
+                        sessionInfo = meta.first,
+                        settings = meta.second,
+                        themeCss = rest.first,
+                        activeNote = rest.second ?: state.activeNote,
+                        errorMessage = null,
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Unable to update settings.") }
+            }
+        }
     }
 
     fun runVaultSearch(query: String) {
@@ -383,6 +428,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 selectDrawerTab(DrawerTab.SEARCH)
                 onOpenSearchDrawer()
             }
+            "app:open-settings" -> setSettingsVisible(true)
             "file-explorer:new-file" -> setNewNoteDialogVisible(true)
             "outline:open" -> openInspector(InspectorPanel.OUTLINE)
             "backlink:open" -> openInspector(InspectorPanel.BACKLINKS)
@@ -765,11 +811,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         val listing = session.listFiles()
                         val tree = VaultTreeBuilder.build(listing)
+                        val settings = session.settings()
+                        val themeCss = session.themeCss()
                         val initialPath = defaultEntryNotePath(listing)
                         val initialNote = initialPath?.let { runCatching { session.readNote(it) }.getOrNull() }
                         activeSession?.close()
                         activeSession = session
-                        VaultLoadResult(displayInfo, listing, tree, resolved, initialNote)
+                        VaultLoadResult(displayInfo, listing, tree, resolved, initialNote, settings, themeCss)
                     }
                 }
             }
@@ -795,6 +843,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                             activeTabId = initialTab?.id,
                             activeNote = loaded.initialNote,
                             activeRootPath = loaded.resolved.rootPath,
+                            settings = loaded.settings,
+                            themeCss = loaded.themeCss,
                             isEditing = false,
                             editorState = null,
                             recentVaultName = loaded.info.name,
@@ -808,6 +858,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                             listing = loaded.listing,
                             treeNodes = loaded.tree,
                             activeRootPath = loaded.resolved.rootPath,
+                            settings = loaded.settings,
+                            themeCss = loaded.themeCss,
                             recentVaultName = loaded.info.name,
                             isSafSnapshot = loaded.resolved.isSafSnapshot,
                             isLoading = false,
@@ -836,6 +888,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val tree: List<VaultTreeNode>,
         val resolved: ResolvedVaultLocation,
         val initialNote: NoteView?,
+        val settings: MobileSettings,
+        val themeCss: String,
     )
 
     private companion object {

@@ -46,6 +46,11 @@ struct ContentView: View {
         .sheet(isPresented: $store.showingCommandPalette) {
             CommandPaletteSheet(store: store)
         }
+        .sheet(isPresented: $store.showingSettings) {
+            SettingsSheetView(store: store)
+        }
+        .tint(store.resolvedAccentColor)
+        .preferredColorScheme(store.resolvedColorScheme)
         .alert("New Note", isPresented: $store.showingNewNotePrompt) {
             TextField("Note title or path", text: $newNoteTitle)
             Button("Cancel", role: .cancel) {
@@ -243,6 +248,29 @@ private struct VaultWorkspaceShell: View {
                     .transition(.move(edge: .trailing))
                 }
             }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 28, coordinateSpace: .local)
+                    .onEnded { value in
+                        let horizontal = value.translation.width
+                        let vertical = abs(value.translation.height)
+                        guard abs(horizontal) > max(60, vertical * 1.6) else { return }
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            if horizontal > 0 {
+                                if store.isRightDrawerOpen {
+                                    store.isRightDrawerOpen = false
+                                } else if value.startLocation.x < 48 {
+                                    store.isDrawerOpen = true
+                                }
+                            } else {
+                                if store.isDrawerOpen {
+                                    store.isDrawerOpen = false
+                                } else if value.startLocation.x > proxy.size.width - 48, store.activeNote != nil {
+                                    store.openRightSideView(store.inspectorPanel)
+                                }
+                            }
+                        }
+                    }
+            )
         }
     }
 }
@@ -338,6 +366,8 @@ private struct ReaderBodyPane: View {
             NoteReaderWebView(
                 note: note,
                 info: info,
+                settings: store.settings,
+                themeCss: store.themeCss,
                 vaultRootURL: store.activeURL,
                 pendingHeading: store.pendingHeadingScroll,
                 onOpenInternalLink: { linktext in
@@ -476,6 +506,15 @@ private struct NavigationDrawerView: View {
                         .font(.body)
                 }
                 .accessibilityLabel("New note")
+
+                Button {
+                    onCloseDrawer()
+                    store.showingSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.body)
+                }
+                .accessibilityLabel("Settings")
 
                 Menu {
                     Button(action: onPickAnotherVault) {
