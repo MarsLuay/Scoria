@@ -92,6 +92,25 @@ char *scoria_mobile_toggle_file_bookmark_json(
 char *scoria_mobile_properties_json(const ScoriaMobileVault *vault);
 char *scoria_mobile_tags_json(const ScoriaMobileVault *vault);
 
+char *scoria_mobile_rename_file(
+    ScoriaMobileVault *vault,
+    const char *from_rel_utf8,
+    const char *to_rel_utf8
+);
+char *scoria_mobile_duplicate_file(
+    ScoriaMobileVault *vault,
+    const char *rel_path_utf8
+);
+bool scoria_mobile_trash_file(
+    ScoriaMobileVault *vault,
+    const char *rel_path_utf8
+);
+bool scoria_mobile_merge_notes(
+    ScoriaMobileVault *vault,
+    const char *source_rel_utf8,
+    const char *target_rel_utf8
+);
+
 #ifdef __cplusplus
 }
 #endif

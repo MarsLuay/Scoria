@@ -135,6 +135,11 @@ data class VaultUiState(
     val settings: MobileSettings? = null,
     val themeCss: String = "",
     val selectedFile: FileEntry? = null,
+    val contextMenuFile: FileEntry? = null,
+    val pendingRenameFile: FileEntry? = null,
+    val pendingMoveFile: FileEntry? = null,
+    val pendingDeleteFile: FileEntry? = null,
+    val pendingMergeSourceFile: FileEntry? = null,
 ) {
     val activeTab: NoteTab?
         get() = activeTabId?.let { id -> tabs.firstOrNull { it.id == id } }
@@ -323,6 +328,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 settings = null,
                 themeCss = "",
                 selectedFile = null,
+                contextMenuFile = null,
+                pendingRenameFile = null,
+                pendingMoveFile = null,
+                pendingDeleteFile = null,
+                pendingMergeSourceFile = null,
             )
         }
     }
@@ -345,6 +355,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleBookmarkForActiveNote() {
         val path = _uiState.value.activeNote?.path ?: return
+        toggleBookmark(path)
+    }
+
+    fun toggleBookmark(path: String) {
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 sessionMutex.withLock {
@@ -361,6 +375,294 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    fun isFileBookmarked(path: String): Boolean = _uiState.value.bookmarks.any {
+        it.kind == "file" && it.subpath == null && it.path.equals(path, ignoreCase = true)
+    }
+
+    fun obsidianUrlFor(path: String): String {
+        val vault = Uri.encode(_uiState.value.sessionInfo?.name ?: "Vault")
+        val file = Uri.encode(path)
+        return "obsidian://open?vault=$vault&file=$file"
+    }
+
+    fun fullPathFor(path: String): String {
+        val root = _uiState.value.activeRootPath?.trimEnd('/') ?: return path
+        return "$root/$path"
+    }
+
+    fun showFileContextMenu(entry: FileEntry?) {
+        _uiState.update { it.copy(contextMenuFile = entry) }
+    }
+
+    fun setPendingRenameFile(entry: FileEntry?) {
+        _uiState.update { it.copy(pendingRenameFile = entry) }
+    }
+
+    fun setPendingMoveFile(entry: FileEntry?) {
+        _uiState.update { it.copy(pendingMoveFile = entry) }
+    }
+
+    fun setPendingDeleteFile(entry: FileEntry?) {
+        _uiState.update { it.copy(pendingDeleteFile = entry) }
+    }
+
+    fun setPendingMergeSourceFile(entry: FileEntry?) {
+        _uiState.update { it.copy(pendingMergeSourceFile = entry) }
+    }
+
+    fun reportInfoMessage(message: String) {
+        _uiState.update { it.copy(errorMessage = message) }
+    }
+
+    fun renameFile(entry: FileEntry, rawName: String) {
+        val trimmed = rawName.trim()
+        if (trimmed.isEmpty() || '/' in trimmed || '\\' in trimmed || ':' in trimmed) {
+            _uiState.update { it.copy(errorMessage = "Enter a valid file name.") }
+            return
+        }
+        val targetName = if (entry.kind == "markdown" && !trimmed.endsWith(".md", ignoreCase = true)) {
+            "$trimmed.md"
+        } else {
+            trimmed
+        }
+        val destination = if (entry.parentFolder.isEmpty()) targetName else "${entry.parentFolder}/$targetName"
+        moveOrRenameFile(entry, destination)
+    }
+
+    fun moveFile(entry: FileEntry, rawFolder: String) {
+        val cleanedFolder = rawFolder.trim().trim('/')
+        val destination = if (cleanedFolder.isEmpty()) entry.name else "$cleanedFolder/${entry.name}"
+        moveOrRenameFile(entry, destination)
+    }
+
+    private fun moveOrRenameFile(entry: FileEntry, destinationPath: String) {
+        val sortOrder = _uiState.value.fileSortOrder
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        val session = activeSession ?: error("No vault is currently open.")
+                        if (_uiState.value.isEditing && _uiState.value.activeNote?.path.equals(entry.path, ignoreCase = true)) {
+                            session.saveEditor()
+                            session.closeEditor()
+                        }
+                        val newPath = session.renameFile(entry.path, destinationPath)
+                        val info = session.info()
+                        val listing = session.listFiles()
+                        val tree = VaultTreeBuilder.build(listing, sortOrder)
+                        val bookmarks = runCatching { session.listBookmarks() }.getOrDefault(emptyList())
+                        val props = runCatching { session.listAllProperties() }.getOrDefault(emptyList())
+                        val tags = runCatching { session.listTags() }.getOrDefault(emptyList())
+                        val note = if (_uiState.value.activeNote?.path.equals(entry.path, ignoreCase = true)) {
+                            runCatching { session.readNote(newPath) }.getOrNull()
+                        } else {
+                            null
+                        }
+                        FileOpSnapshot(newPath, info, listing, tree, bookmarks, props, tags, note)
+                    }
+                }
+            }
+            result.onSuccess { snap ->
+                _uiState.update { state ->
+                    val updatedTabs = state.tabs.map { tab ->
+                        val replaced = tab.history.map {
+                            if (it.equals(entry.path, ignoreCase = true)) snap.primaryPath else it
+                        }
+                        tab.copy(history = replaced)
+                    }
+                    val activeWasTarget = state.activeNote?.path.equals(entry.path, ignoreCase = true)
+                    state.copy(
+                        sessionInfo = snap.info,
+                        listing = snap.listing,
+                        treeNodes = snap.tree,
+                        bookmarks = snap.bookmarks,
+                        vaultProperties = snap.props,
+                        vaultTags = snap.tags,
+                        tabs = updatedTabs,
+                        activeNote = if (activeWasTarget) snap.note else state.activeNote,
+                        isEditing = if (activeWasTarget) false else state.isEditing,
+                        editorState = if (activeWasTarget) null else state.editorState,
+                        pendingRenameFile = null,
+                        pendingMoveFile = null,
+                        errorMessage = null,
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Unable to rename file.") }
+            }
+        }
+    }
+
+    fun duplicateFile(entry: FileEntry) {
+        val sortOrder = _uiState.value.fileSortOrder
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        val session = activeSession ?: error("No vault is currently open.")
+                        val copyPath = session.duplicateFile(entry.path)
+                        val info = session.info()
+                        val listing = session.listFiles()
+                        val tree = VaultTreeBuilder.build(listing, sortOrder)
+                        val props = runCatching { session.listAllProperties() }.getOrDefault(emptyList())
+                        val tags = runCatching { session.listTags() }.getOrDefault(emptyList())
+                        val note = if (entry.kind == "markdown") {
+                            runCatching { session.readNote(copyPath) }.getOrNull()
+                        } else {
+                            null
+                        }
+                        FileOpSnapshot(copyPath, info, listing, tree, _uiState.value.bookmarks, props, tags, note)
+                    }
+                }
+            }
+            result.onSuccess { snap ->
+                _uiState.update { state ->
+                    if (snap.note != null) {
+                        val tab = NoteTab(history = listOf(snap.note.path))
+                        state.copy(
+                            sessionInfo = snap.info,
+                            listing = snap.listing,
+                            treeNodes = snap.tree,
+                            vaultProperties = snap.props,
+                            vaultTags = snap.tags,
+                            tabs = state.tabs + tab,
+                            activeTabId = tab.id,
+                            activeNote = snap.note,
+                            isEditing = false,
+                            editorState = null,
+                            errorMessage = null,
+                        )
+                    } else {
+                        state.copy(
+                            sessionInfo = snap.info,
+                            listing = snap.listing,
+                            treeNodes = snap.tree,
+                            vaultProperties = snap.props,
+                            vaultTags = snap.tags,
+                            errorMessage = null,
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Unable to duplicate file.") }
+            }
+        }
+    }
+
+    fun deleteFile(entry: FileEntry) {
+        val sortOrder = _uiState.value.fileSortOrder
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        val session = activeSession ?: error("No vault is currently open.")
+                        if (_uiState.value.isEditing && _uiState.value.activeNote?.path.equals(entry.path, ignoreCase = true)) {
+                            session.closeEditor()
+                        }
+                        session.trashFile(entry.path)
+                        val info = session.info()
+                        val listing = session.listFiles()
+                        val tree = VaultTreeBuilder.build(listing, sortOrder)
+                        val bookmarks = runCatching { session.listBookmarks() }.getOrDefault(emptyList())
+                        val props = runCatching { session.listAllProperties() }.getOrDefault(emptyList())
+                        val tags = runCatching { session.listTags() }.getOrDefault(emptyList())
+                        FileOpSnapshot(entry.path, info, listing, tree, bookmarks, props, tags, null)
+                    }
+                }
+            }
+            result.onSuccess { snap ->
+                _uiState.update { state ->
+                    val remainingTabs = state.tabs.filterNot { it.currentPath.equals(entry.path, ignoreCase = true) }
+                    val nextActiveId = if (state.activeTabId != null && remainingTabs.any { it.id == state.activeTabId }) {
+                        state.activeTabId
+                    } else {
+                        remainingTabs.lastOrNull()?.id
+                    }
+                    val deletedActive = state.activeNote?.path.equals(entry.path, ignoreCase = true)
+                    state.copy(
+                        sessionInfo = snap.info,
+                        listing = snap.listing,
+                        treeNodes = snap.tree,
+                        bookmarks = snap.bookmarks,
+                        vaultProperties = snap.props,
+                        vaultTags = snap.tags,
+                        tabs = remainingTabs,
+                        activeTabId = nextActiveId,
+                        activeNote = if (deletedActive) null else state.activeNote,
+                        isEditing = if (deletedActive) false else state.isEditing,
+                        editorState = if (deletedActive) null else state.editorState,
+                        pendingDeleteFile = null,
+                        errorMessage = null,
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Unable to delete file.") }
+            }
+        }
+    }
+
+    fun mergeFile(source: FileEntry, targetPath: String) {
+        val sortOrder = _uiState.value.fileSortOrder
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        val session = activeSession ?: error("No vault is currently open.")
+                        if (_uiState.value.isEditing && _uiState.value.activeNote?.path.equals(source.path, ignoreCase = true)) {
+                            session.saveEditor()
+                            session.closeEditor()
+                        }
+                        session.mergeNotes(source.path, targetPath)
+                        val info = session.info()
+                        val listing = session.listFiles()
+                        val tree = VaultTreeBuilder.build(listing, sortOrder)
+                        val note = session.readNote(targetPath)
+                        val props = runCatching { session.listAllProperties() }.getOrDefault(emptyList())
+                        val tags = runCatching { session.listTags() }.getOrDefault(emptyList())
+                        FileOpSnapshot(note.path, info, listing, tree, _uiState.value.bookmarks, props, tags, note)
+                    }
+                }
+            }
+            result.onSuccess { snap ->
+                _uiState.update { state ->
+                    val updatedTabs = state.tabs.map { tab ->
+                        tab.copy(
+                            history = tab.history.map {
+                                if (it.equals(source.path, ignoreCase = true)) snap.primaryPath else it
+                            },
+                        )
+                    }
+                    state.copy(
+                        sessionInfo = snap.info,
+                        listing = snap.listing,
+                        treeNodes = snap.tree,
+                        vaultProperties = snap.props,
+                        vaultTags = snap.tags,
+                        tabs = updatedTabs,
+                        activeNote = snap.note,
+                        isEditing = false,
+                        editorState = null,
+                        pendingMergeSourceFile = null,
+                        errorMessage = null,
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Unable to merge notes.") }
+            }
+        }
+    }
+
+    private data class FileOpSnapshot(
+        val primaryPath: String,
+        val info: VaultInfo,
+        val listing: VaultListing,
+        val tree: List<VaultTreeNode>,
+        val bookmarks: List<BookmarkEntry>,
+        val props: List<VaultPropertyEntry>,
+        val tags: List<VaultTagEntry>,
+        val note: NoteView?,
+    )
 
     fun openPropertySearch(propertyName: String) {
         val escaped = propertyName.replace("\"", "\\\"")

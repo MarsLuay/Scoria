@@ -1,14 +1,17 @@
 package cc.scoria.mobile.ui
 
+import android.content.Intent
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -163,7 +166,23 @@ fun ScoriaAppScreen(
     onVaultSearchQueryChange: (String) -> Unit,
     onToggleFolder: (String) -> Unit,
     onOpenFileEntry: (FileEntry) -> Unit,
+    onOpenFileInNewTab: (FileEntry) -> Unit,
     onSelectFile: (FileEntry?) -> Unit,
+    onShowFileContextMenu: (FileEntry?) -> Unit,
+    onSetPendingRenameFile: (FileEntry?) -> Unit,
+    onRenameFile: (FileEntry, String) -> Unit,
+    onSetPendingMoveFile: (FileEntry?) -> Unit,
+    onMoveFile: (FileEntry, String) -> Unit,
+    onSetPendingDeleteFile: (FileEntry?) -> Unit,
+    onDeleteFile: (FileEntry) -> Unit,
+    onSetPendingMergeSourceFile: (FileEntry?) -> Unit,
+    onMergeFile: (FileEntry, String) -> Unit,
+    onDuplicateFile: (FileEntry) -> Unit,
+    onToggleBookmarkPath: (String) -> Unit,
+    onReportInfoMessage: (String) -> Unit,
+    isFileBookmarked: (String) -> Boolean,
+    obsidianUrlFor: (String) -> String,
+    fullPathFor: (String) -> String,
     onOpenInternalLink: (String) -> Unit,
     onOpenNoteAtPath: (String) -> Unit,
     onOpenNoteAtPathWithHeading: (String, String?) -> Unit,
@@ -222,7 +241,23 @@ fun ScoriaAppScreen(
             onVaultSearchQueryChange = onVaultSearchQueryChange,
             onToggleFolder = onToggleFolder,
             onOpenFileEntry = onOpenFileEntry,
+            onOpenFileInNewTab = onOpenFileInNewTab,
             onSelectFile = onSelectFile,
+            onShowFileContextMenu = onShowFileContextMenu,
+            onSetPendingRenameFile = onSetPendingRenameFile,
+            onRenameFile = onRenameFile,
+            onSetPendingMoveFile = onSetPendingMoveFile,
+            onMoveFile = onMoveFile,
+            onSetPendingDeleteFile = onSetPendingDeleteFile,
+            onDeleteFile = onDeleteFile,
+            onSetPendingMergeSourceFile = onSetPendingMergeSourceFile,
+            onMergeFile = onMergeFile,
+            onDuplicateFile = onDuplicateFile,
+            onToggleBookmarkPath = onToggleBookmarkPath,
+            onReportInfoMessage = onReportInfoMessage,
+            isFileBookmarked = isFileBookmarked,
+            obsidianUrlFor = obsidianUrlFor,
+            fullPathFor = fullPathFor,
             onOpenInternalLink = onOpenInternalLink,
             onOpenNoteAtPath = onOpenNoteAtPath,
             onOpenNoteAtPathWithHeading = onOpenNoteAtPathWithHeading,
@@ -642,7 +677,23 @@ private fun VaultWorkspaceShell(
     onVaultSearchQueryChange: (String) -> Unit,
     onToggleFolder: (String) -> Unit,
     onOpenFileEntry: (FileEntry) -> Unit,
+    onOpenFileInNewTab: (FileEntry) -> Unit,
     onSelectFile: (FileEntry?) -> Unit,
+    onShowFileContextMenu: (FileEntry?) -> Unit,
+    onSetPendingRenameFile: (FileEntry?) -> Unit,
+    onRenameFile: (FileEntry, String) -> Unit,
+    onSetPendingMoveFile: (FileEntry?) -> Unit,
+    onMoveFile: (FileEntry, String) -> Unit,
+    onSetPendingDeleteFile: (FileEntry?) -> Unit,
+    onDeleteFile: (FileEntry) -> Unit,
+    onSetPendingMergeSourceFile: (FileEntry?) -> Unit,
+    onMergeFile: (FileEntry, String) -> Unit,
+    onDuplicateFile: (FileEntry) -> Unit,
+    onToggleBookmarkPath: (String) -> Unit,
+    onReportInfoMessage: (String) -> Unit,
+    isFileBookmarked: (String) -> Boolean,
+    obsidianUrlFor: (String) -> String,
+    fullPathFor: (String) -> String,
     onOpenInternalLink: (String) -> Unit,
     onOpenNoteAtPath: (String) -> Unit,
     onOpenNoteAtPathWithHeading: (String, String?) -> Unit,
@@ -680,6 +731,7 @@ private fun VaultWorkspaceShell(
     onShowSettings: (Boolean) -> Unit,
     onPatchSettings: (SettingsPatch) -> Unit,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showTabsSheet by remember { mutableStateOf(false) }
 
@@ -837,6 +889,9 @@ private fun VaultWorkspaceShell(
                             if (entry.kind == "markdown") {
                                 closeSidebars()
                             }
+                        },
+                        onLongPressFileEntry = { entry ->
+                            onShowFileContextMenu(entry)
                         },
                         onOpenNotePath = { path ->
                             onOpenNoteAtPath(path)
@@ -1307,6 +1362,100 @@ private fun VaultWorkspaceShell(
                 onDismiss = { onShowSettings(false) },
             )
         }
+
+        state.contextMenuFile?.let { menuEntry ->
+            FileHoldMenuOverlay(
+                entry = menuEntry,
+                isBookmarked = isFileBookmarked(menuEntry.path),
+                obsidianUrl = obsidianUrlFor(menuEntry.path),
+                fullPath = fullPathFor(menuEntry.path),
+                onDismiss = { onShowFileContextMenu(null) },
+                onRename = {
+                    onShowFileContextMenu(null)
+                    onSetPendingRenameFile(menuEntry)
+                },
+                onMove = {
+                    onShowFileContextMenu(null)
+                    onSetPendingMoveFile(menuEntry)
+                },
+                onDelete = {
+                    onShowFileContextMenu(null)
+                    onSetPendingDeleteFile(menuEntry)
+                },
+                onOpenInNewTab = {
+                    onShowFileContextMenu(null)
+                    onOpenFileInNewTab(menuEntry)
+                    if (menuEntry.kind == "markdown") {
+                        closeSidebars()
+                    }
+                },
+                onDuplicate = {
+                    onShowFileContextMenu(null)
+                    onDuplicateFile(menuEntry)
+                    if (menuEntry.kind == "markdown") {
+                        closeSidebars()
+                    }
+                },
+                onToggleBookmark = {
+                    onShowFileContextMenu(null)
+                    onToggleBookmarkPath(menuEntry.path)
+                },
+                onMergeWith = {
+                    onShowFileContextMenu(null)
+                    onSetPendingMergeSourceFile(menuEntry)
+                },
+                onVersionHistory = {
+                    onShowFileContextMenu(null)
+                    onReportInfoMessage("Version history requires Obsidian Sync or File recovery and is not available in local vaults yet.")
+                },
+                onShare = {
+                    onShowFileContextMenu(null)
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, menuEntry.name)
+                        putExtra(Intent.EXTRA_TEXT, fullPathFor(menuEntry.path))
+                    }
+                    context.startActivity(Intent.createChooser(sendIntent, "Share ${menuEntry.name}"))
+                },
+            )
+        }
+
+        state.pendingRenameFile?.let { renameEntry ->
+            RenameFileAlertDialog(
+                entry = renameEntry,
+                onRename = { nextName -> onRenameFile(renameEntry, nextName) },
+                onDismiss = { onSetPendingRenameFile(null) },
+            )
+        }
+
+        state.pendingDeleteFile?.let { deleteEntry ->
+            DeleteFileAlertDialog(
+                entry = deleteEntry,
+                onDelete = { onDeleteFile(deleteEntry) },
+                onDismiss = { onSetPendingDeleteFile(null) },
+            )
+        }
+
+        state.pendingMoveFile?.let { moveEntry ->
+            MoveFileBottomSheet(
+                entry = moveEntry,
+                folders = state.listing?.folders.orEmpty(),
+                onMoveToFolder = { destFolder -> onMoveFile(moveEntry, destFolder) },
+                onDismiss = { onSetPendingMoveFile(null) },
+            )
+        }
+
+        state.pendingMergeSourceFile?.let { sourceEntry ->
+            MergeNoteBottomSheet(
+                sourceEntry = sourceEntry,
+                files = state.listing?.files.orEmpty(),
+                onMergeInto = { targetPath ->
+                    onMergeFile(sourceEntry, targetPath)
+                    closeSidebars()
+                },
+                onDismiss = { onSetPendingMergeSourceFile(null) },
+            )
+        }
     }
 }
 
@@ -1379,6 +1528,7 @@ private fun VaultDrawerContent(
     onVaultSearchQueryChange: (String) -> Unit,
     onToggleFolder: (String) -> Unit,
     onOpenFileEntry: (FileEntry) -> Unit,
+    onLongPressFileEntry: (FileEntry) -> Unit,
     onOpenNotePath: (String) -> Unit,
     onOpenNoteWithHeading: (String, String?) -> Unit,
     onToggleActiveNoteBookmark: () -> Unit,
@@ -1570,8 +1720,9 @@ private fun VaultDrawerContent(
                                         entry = entry,
                                         subtitle = entry.parentFolder.ifEmpty { "/" },
                                         depth = 0,
-                                        isSelected = entry.path == state.activeNote?.path,
+                                        isSelected = entry.path.equals(state.activeNote?.path, ignoreCase = true),
                                         onClick = { onOpenFileEntry(entry) },
+                                        onLongClick = { onLongPressFileEntry(entry) },
                                     )
                                 }
                             } else {
@@ -1591,8 +1742,9 @@ private fun VaultDrawerContent(
                                                 entry = node.entry,
                                                 subtitle = null,
                                                 depth = row.depth,
-                                                isSelected = node.entry.path == state.activeNote?.path,
+                                                isSelected = node.entry.path.equals(state.activeNote?.path, ignoreCase = true),
                                                 onClick = { onOpenFileEntry(node.entry) },
+                                                onLongClick = { onLongPressFileEntry(node.entry) },
                                             )
                                         }
                                     }
@@ -2315,6 +2467,7 @@ private fun FolderRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FileRow(
     entry: FileEntry,
@@ -2322,15 +2475,20 @@ private fun FileRow(
     depth: Int,
     isSelected: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val displayTitle = if (entry.kind == "markdown") MarkdownHtmlBuilder.displayTitle(entry.path) else entry.name
     Surface(
-        onClick = onClick,
         shape = RoundedCornerShape(12.dp),
         color = if (isSelected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = (depth * 14).dp, top = 2.dp, bottom = 2.dp),
+            .padding(start = (depth * 14).dp, top = 2.dp, bottom = 2.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

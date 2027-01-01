@@ -272,6 +272,18 @@ object ScoriaNative {
     external fun nativeCreateFolder(handle: Long, relPath: String): Boolean
 
     @JvmStatic
+    external fun nativeRenameFile(handle: Long, fromRel: String, toRel: String): String?
+
+    @JvmStatic
+    external fun nativeDuplicateFile(handle: Long, relPath: String): String?
+
+    @JvmStatic
+    external fun nativeTrashFile(handle: Long, relPath: String): Boolean
+
+    @JvmStatic
+    external fun nativeMergeNotes(handle: Long, sourceRel: String, targetRel: String): Boolean
+
+    @JvmStatic
     external fun nativeSettingsJson(handle: Long): String?
 
     @JvmStatic
@@ -404,6 +416,32 @@ class ScoriaVaultSession(rootPath: String) : Closeable {
         check(handle != 0L) { "Vault session has already been closed" }
         if (!ScoriaNative.nativeCreateFolder(handle, relativePath)) {
             throw ScoriaBridge.lastErrorOrFallback("Unable to create folder $relativePath")
+        }
+    }
+
+    fun renameFile(fromRelativePath: String, toRelativePath: String): String {
+        check(handle != 0L) { "Vault session has already been closed" }
+        return ScoriaNative.nativeRenameFile(handle, fromRelativePath, toRelativePath)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Unable to rename $fromRelativePath")
+    }
+
+    fun duplicateFile(relativePath: String): String {
+        check(handle != 0L) { "Vault session has already been closed" }
+        return ScoriaNative.nativeDuplicateFile(handle, relativePath)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Unable to duplicate $relativePath")
+    }
+
+    fun trashFile(relativePath: String) {
+        check(handle != 0L) { "Vault session has already been closed" }
+        if (!ScoriaNative.nativeTrashFile(handle, relativePath)) {
+            throw ScoriaBridge.lastErrorOrFallback("Unable to delete $relativePath")
+        }
+    }
+
+    fun mergeNotes(sourceRelativePath: String, targetRelativePath: String) {
+        check(handle != 0L) { "Vault session has already been closed" }
+        if (!ScoriaNative.nativeMergeNotes(handle, sourceRelativePath, targetRelativePath)) {
+            throw ScoriaBridge.lastErrorOrFallback("Unable to merge $sourceRelativePath into $targetRelativePath")
         }
     }
 

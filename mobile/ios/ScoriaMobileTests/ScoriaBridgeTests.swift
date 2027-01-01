@@ -319,5 +319,20 @@ final class ScoriaBridgeTests: XCTestCase {
         try session.createFolder(at: "Archive/2027")
         let refreshedListing = try session.listFiles()
         XCTAssertTrue(refreshedListing.folders.contains("Archive/2027"))
+
+        let duplicated = try session.duplicateFile(at: "Notes/Geology/Basalt.md")
+        XCTAssertEqual(duplicated, "Notes/Geology/Basalt 1.md")
+
+        let moved = try session.renameFile(from: duplicated, to: "Archive/2027/Renamed.md")
+        XCTAssertEqual(moved, "Archive/2027/Renamed.md")
+
+        try session.mergeNotes(source: moved, into: "Index.md")
+        XCTAssertThrowsError(try session.readNote(at: moved))
+        let merged = try session.readNote(at: "Index.md")
+        XCTAssertTrue(merged.content.contains("Volcanic rock."))
+
+        try session.createNote(at: "Temp.md", content: "# Temp\n")
+        try session.trashFile(at: "Temp.md")
+        XCTAssertThrowsError(try session.readNote(at: "Temp.md"))
     }
 }

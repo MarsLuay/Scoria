@@ -1,7 +1,11 @@
 package cc.scoria.mobile.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,24 +21,34 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CallMerge
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.FileCopy
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,7 +68,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -811,6 +829,442 @@ fun DrawerTagsPane(
                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FileHoldMenuOverlay(
+    entry: FileEntry,
+    isBookmarked: Boolean,
+    obsidianUrl: String,
+    fullPath: String,
+    onDismiss: () -> Unit,
+    onRename: () -> Unit,
+    onMove: () -> Unit,
+    onDelete: () -> Unit,
+    onOpenInNewTab: () -> Unit,
+    onDuplicate: () -> Unit,
+    onToggleBookmark: () -> Unit,
+    onMergeWith: () -> Unit,
+    onVersionHistory: () -> Unit,
+    onShare: () -> Unit,
+) {
+    var showingCopySubmenu by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.42f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            shadowElevation = 16.dp,
+            modifier = Modifier
+                .width(296.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
+        ) {
+            Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    if (showingCopySubmenu) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.clickable { showingCopySubmenu = false },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ArrowBack,
+                                contentDescription = "Back",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Copy path",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = entry.name,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                if (showingCopySubmenu) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    HoldMenuRow(
+                        icon = Icons.Outlined.Link,
+                        title = "Copy Obsidian URL",
+                        onClick = {
+                            clipboard.setText(AnnotatedString(obsidianUrl))
+                            onDismiss()
+                        },
+                    )
+                    HoldMenuRow(
+                        icon = Icons.Outlined.ContentCopy,
+                        title = "Copy vault path",
+                        onClick = {
+                            clipboard.setText(AnnotatedString(entry.path))
+                            onDismiss()
+                        },
+                    )
+                    HoldMenuRow(
+                        icon = Icons.Outlined.Folder,
+                        title = "Copy full path",
+                        onClick = {
+                            clipboard.setText(AnnotatedString(fullPath))
+                            onDismiss()
+                        },
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        HoldMenuTopAction(
+                            icon = Icons.Outlined.Edit,
+                            label = "Rename",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            onClick = onRename,
+                            modifier = Modifier.weight(1f),
+                        )
+                        HoldMenuTopAction(
+                            icon = Icons.Outlined.Folder,
+                            label = "Move",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            onClick = onMove,
+                            modifier = Modifier.weight(1f),
+                        )
+                        HoldMenuTopAction(
+                            icon = Icons.Outlined.DeleteOutline,
+                            label = "Delete",
+                            tint = MaterialTheme.colorScheme.error,
+                            onClick = onDelete,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                    HoldMenuRow(
+                        icon = Icons.Outlined.NoteAdd,
+                        title = "Open in new tab",
+                        onClick = onOpenInNewTab,
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                    HoldMenuRow(
+                        icon = Icons.Outlined.FileCopy,
+                        title = "Duplicate",
+                        onClick = onDuplicate,
+                    )
+                    HoldMenuRow(
+                        icon = if (isBookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                        title = if (isBookmarked) "Remove bookmark" else "Bookmark...",
+                        onClick = onToggleBookmark,
+                    )
+                    if (entry.kind == "markdown") {
+                        HoldMenuRow(
+                            icon = Icons.Outlined.CallMerge,
+                            title = "Merge file with...",
+                            onClick = onMergeWith,
+                        )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                    HoldMenuRow(
+                        icon = Icons.Outlined.History,
+                        title = "Open version history",
+                        onClick = onVersionHistory,
+                    )
+                    HoldMenuRow(
+                        icon = Icons.Outlined.ContentCopy,
+                        title = "Copy path",
+                        trailingIcon = Icons.Outlined.KeyboardArrowRight,
+                        onClick = { showingCopySubmenu = true },
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                    HoldMenuRow(
+                        icon = Icons.Outlined.Share,
+                        title = "Share",
+                        onClick = onShare,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HoldMenuTopAction(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(text = label, style = MaterialTheme.typography.labelMedium, color = tint)
+    }
+}
+
+@Composable
+private fun HoldMenuRow(
+    icon: ImageVector,
+    title: String,
+    trailingIcon: ImageVector? = null,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        if (trailingIcon != null) {
+            Icon(
+                imageVector = trailingIcon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun RenameFileAlertDialog(
+    entry: FileEntry,
+    onRename: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val initial = if (entry.kind == "markdown") MarkdownHtmlBuilder.displayTitle(entry.path) else entry.name
+    var name by remember(entry.path) { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename File") },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                placeholder = { Text("New name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onRename(name) }, enabled = name.trim().isNotEmpty()) {
+                Text("Rename")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
+fun DeleteFileAlertDialog(
+    entry: FileEntry,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete File?") },
+        text = { Text("Are you sure you want to delete \"${entry.name}\"?") },
+        confirmButton = {
+            TextButton(onClick = onDelete) {
+                Text("Delete", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MoveFileBottomSheet(
+    entry: FileEntry,
+    folders: List<String>,
+    onMoveToFolder: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var filter by remember { mutableStateOf("") }
+    val destinations = remember(folders, filter) {
+        val trimmed = filter.trim()
+        val filtered = if (trimmed.isEmpty()) folders else folders.filter { it.contains(trimmed, ignoreCase = true) }
+        listOf("") + filtered
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text("Move \"${entry.name}\"", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = filter,
+                onValueChange = { filter = it },
+                placeholder = { Text("Filter folders...") },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(300.dp),
+            ) {
+                items(destinations, key = { "dest:$it" }) { folder ->
+                    val isCurrent = folder.equals(entry.parentFolder, ignoreCase = true)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !isCurrent) { onMoveToFolder(folder) }
+                            .padding(vertical = 12.dp),
+                    ) {
+                        Icon(Icons.Outlined.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = if (folder.isEmpty()) "/ (Vault root)" else folder,
+                            modifier = Modifier.weight(1f),
+                            color = if (isCurrent) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (isCurrent) {
+                            Text("Current", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MergeNoteBottomSheet(
+    sourceEntry: FileEntry,
+    files: List<FileEntry>,
+    onMergeInto: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var filter by remember { mutableStateOf("") }
+    val candidates = remember(files, sourceEntry.path, filter) {
+        val mdFiles = files.filter {
+            it.kind == "markdown" && !it.path.equals(sourceEntry.path, ignoreCase = true)
+        }
+        val trimmed = filter.trim()
+        if (trimmed.isEmpty()) mdFiles else mdFiles.filter { it.path.contains(trimmed, ignoreCase = true) }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text("Merge into note", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = filter,
+                onValueChange = { filter = it },
+                placeholder = { Text("Choose target note...") },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(300.dp),
+            ) {
+                if (candidates.isEmpty()) {
+                    item(key = "no-merge-targets") {
+                        Text(
+                            "No other notes available to merge into.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                } else {
+                    items(candidates, key = { it.path }) { target ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onMergeInto(target.path) }
+                                .padding(vertical = 10.dp),
+                        ) {
+                            Text(MarkdownHtmlBuilder.displayTitle(target.path), fontWeight = FontWeight.Medium)
+                            Text(
+                                target.path,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

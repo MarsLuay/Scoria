@@ -620,6 +620,130 @@ pub unsafe extern "C" fn scoria_mobile_tags_json(vault: *const MobileVault) -> *
     to_json_c_string(&vault.list_tags())
 }
 
+/// Renames or moves `from_rel_utf8` to `to_rel_utf8` and returns the new path.
+///
+/// # Safety
+/// `vault` must be `NULL` or a live exclusive handle from `scoria_mobile_open`;
+/// string pointers must be `NULL` or valid NUL-terminated UTF-8 C strings.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_rename_file(
+    vault: *mut MobileVault,
+    from_rel_utf8: *const c_char,
+    to_rel_utf8: *const c_char,
+) -> *mut c_char {
+    let Some(vault) = vault.as_mut() else {
+        set_last_error("null vault handle");
+        return ptr::null_mut();
+    };
+    let Ok(from_rel) = read_c_str(from_rel_utf8, "from_rel_utf8") else {
+        return ptr::null_mut();
+    };
+    let Ok(to_rel) = read_c_str(to_rel_utf8, "to_rel_utf8") else {
+        return ptr::null_mut();
+    };
+    match vault.rename_file(from_rel, to_rel) {
+        Ok(new_path) => {
+            clear_last_error();
+            into_c_string(new_path)
+        }
+        Err(err) => {
+            set_last_error(err.to_string());
+            ptr::null_mut()
+        }
+    }
+}
+
+/// Duplicates `rel_path_utf8` alongside the original and returns the copy path.
+///
+/// # Safety
+/// `vault` must be `NULL` or a live exclusive handle from `scoria_mobile_open`;
+/// `rel_path_utf8` must be `NULL` or a valid NUL-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_duplicate_file(
+    vault: *mut MobileVault,
+    rel_path_utf8: *const c_char,
+) -> *mut c_char {
+    let Some(vault) = vault.as_mut() else {
+        set_last_error("null vault handle");
+        return ptr::null_mut();
+    };
+    let Ok(rel) = read_c_str(rel_path_utf8, "rel_path_utf8") else {
+        return ptr::null_mut();
+    };
+    match vault.duplicate_file(rel) {
+        Ok(new_path) => {
+            clear_last_error();
+            into_c_string(new_path)
+        }
+        Err(err) => {
+            set_last_error(err.to_string());
+            ptr::null_mut()
+        }
+    }
+}
+
+/// Moves `rel_path_utf8` to trash (or deletes per vault config).
+///
+/// # Safety
+/// `vault` must be `NULL` or a live exclusive handle from `scoria_mobile_open`;
+/// `rel_path_utf8` must be `NULL` or a valid NUL-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_trash_file(
+    vault: *mut MobileVault,
+    rel_path_utf8: *const c_char,
+) -> bool {
+    let Some(vault) = vault.as_mut() else {
+        set_last_error("null vault handle");
+        return false;
+    };
+    let Ok(rel) = read_c_str(rel_path_utf8, "rel_path_utf8") else {
+        return false;
+    };
+    match vault.trash_file(rel) {
+        Ok(()) => {
+            clear_last_error();
+            true
+        }
+        Err(err) => {
+            set_last_error(err.to_string());
+            false
+        }
+    }
+}
+
+/// Merges Markdown note `source_rel_utf8` into `target_rel_utf8` and trashes source.
+///
+/// # Safety
+/// `vault` must be `NULL` or a live exclusive handle from `scoria_mobile_open`;
+/// string pointers must be `NULL` or valid NUL-terminated UTF-8 C strings.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_merge_notes(
+    vault: *mut MobileVault,
+    source_rel_utf8: *const c_char,
+    target_rel_utf8: *const c_char,
+) -> bool {
+    let Some(vault) = vault.as_mut() else {
+        set_last_error("null vault handle");
+        return false;
+    };
+    let Ok(source) = read_c_str(source_rel_utf8, "source_rel_utf8") else {
+        return false;
+    };
+    let Ok(target) = read_c_str(target_rel_utf8, "target_rel_utf8") else {
+        return false;
+    };
+    match vault.merge_files(source, target) {
+        Ok(_) => {
+            clear_last_error();
+            true
+        }
+        Err(err) => {
+            set_last_error(err.to_string());
+            false
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -731,6 +855,24 @@ mod tests {
 
             let folder_c = CString::new("Projects/Sub").unwrap();
             assert!(scoria_mobile_create_folder(vault, folder_c.as_ptr()));
+
+            let dup_ptr = scoria_mobile_duplicate_file(vault, note_c.as_ptr());
+            assert!(!dup_ptr.is_null());
+            let dup_path = CStr::from_ptr(dup_ptr).to_str().unwrap().to_string();
+            scoria_mobile_string_free(dup_ptr);
+
+            let dup_c = CString::new(dup_path).unwrap();
+            let renamed_c = CString::new("Projects/Sub/Renamed.md").unwrap();
+            let ren_ptr = scoria_mobile_rename_file(vault, dup_c.as_ptr(), renamed_c.as_ptr());
+            assert!(!ren_ptr.is_null());
+            scoria_mobile_string_free(ren_ptr);
+
+            let index_c = CString::new("Index.md").unwrap();
+            assert!(scoria_mobile_merge_notes(
+                vault,
+                renamed_c.as_ptr(),
+                index_c.as_ptr()
+            ));
 
             scoria_mobile_free(vault);
         }

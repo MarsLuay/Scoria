@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct DrawerSearchView: View {
     @ObservedObject var store: VaultStore
@@ -136,70 +137,101 @@ struct QuickSwitcherSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField(
-                        "Find or create a note...",
-                        text: Binding(
-                            get: { store.quickSwitchQuery },
-                            set: { store.runQuickSwitch($0) }
-                        )
-                    )
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .focused($isSearchFocused)
-                    .submitLabel(.go)
-                    .onSubmit {
-                        if let first = store.quickSwitchHits.first {
-                            if first.kind == "markdown" {
-                                store.openNote(at: first.path)
-                            } else if let entry = store.listing?.files.first(where: { $0.path == first.path }) {
-                                store.selectedFile = entry
-                            }
-                            dismiss()
-                        } else if !trimmedQuery.isEmpty {
-                            store.createAndOpenNote(rawTitle: trimmedQuery)
-                            dismiss()
-                        }
-                    }
+        VStack(spacing: 0) {
+            HStack {
+                Color.clear.frame(width: 56, height: 1)
+                Spacer()
+                Text("Quick Switcher")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Spacer()
+                Button("Done") { dismiss() }
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(store.resolvedAccentColor)
+                    .frame(width: 56, alignment: .trailing)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
 
-                    if !store.quickSwitchQuery.isEmpty {
-                        Button {
-                            store.runQuickSwitch("")
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField(
+                    "Find or create a note...",
+                    text: Binding(
+                        get: { store.quickSwitchQuery },
+                        set: { store.runQuickSwitch($0) }
+                    )
+                )
+                .foregroundStyle(.primary)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($isSearchFocused)
+                .submitLabel(.go)
+                .onSubmit {
+                    if let first = store.quickSwitchHits.first {
+                        if first.kind == "markdown" {
+                            store.openNote(at: first.path)
+                        } else if let entry = store.listing?.files.first(where: { $0.path == first.path }) {
+                            store.selectedFile = entry
                         }
+                        dismiss()
+                    } else if !trimmedQuery.isEmpty {
+                        store.createAndOpenNote(rawTitle: trimmedQuery)
+                        dismiss()
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 8)
 
-                List {
+                if !store.quickSwitchQuery.isEmpty {
+                    Button {
+                        store.runQuickSwitch("")
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+
+            Divider()
+
+            ScrollView {
+                LazyVStack(spacing: 0) {
                     if !trimmedQuery.isEmpty && !hasExactMatch {
                         Button {
                             store.createAndOpenNote(rawTitle: trimmedQuery)
                             dismiss()
                         } label: {
-                            Label("Create \"\(trimmedQuery)\"", systemImage: "plus.circle.fill")
-                                .foregroundStyle(store.resolvedAccentColor)
+                            HStack(spacing: 10) {
+                                Image(systemName: "plus.circle.fill")
+                                Text("Create \"\(trimmedQuery)\"")
+                                    .fontWeight(.medium)
+                                Spacer()
+                            }
+                            .foregroundStyle(store.resolvedAccentColor)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .contentShape(Rectangle())
                         }
-                        .listRowBackground(Color.clear)
+                        .buttonStyle(.plain)
+                        Divider().padding(.leading, 16)
                     }
 
-                    if store.quickSwitchHits.isEmpty && trimmedQuery.isEmpty {
-                        Text("No notes in this vault yet. Type a name above to create one.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
+                    if store.quickSwitchHits.isEmpty {
+                        Text(
+                            trimmedQuery.isEmpty
+                                ? "No notes in this vault yet. Type a name above to create one."
+                                : "No matching files."
+                        )
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
                     } else {
                         ForEach(store.quickSwitchHits) { hit in
                             Button {
@@ -218,25 +250,22 @@ struct QuickSwitcherSheet: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 11)
+                                .contentShape(Rectangle())
                             }
-                            .listRowBackground(Color.clear)
+                            .buttonStyle(.plain)
+                            Divider().padding(.leading, 16)
                         }
                     }
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
             }
-            .background(Color(.systemBackground).ignoresSafeArea())
-            .navigationTitle("Quick Switcher")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                }
-            }
-            .onAppear {
-                isSearchFocused = true
-            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground).ignoresSafeArea())
+        .onAppear {
+            isSearchFocused = true
         }
     }
 }
@@ -247,39 +276,57 @@ struct CommandPaletteSheet: View {
     @FocusState private var isSearchFocused: Bool
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField(
-                        "Run a Scoria command...",
-                        text: Binding(
-                            get: { store.commandQuery },
-                            set: { store.runCommandSearch($0) }
-                        )
-                    )
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .focused($isSearchFocused)
+        VStack(spacing: 0) {
+            HStack {
+                Color.clear.frame(width: 56, height: 1)
+                Spacer()
+                Text("Command Palette")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Spacer()
+                Button("Done") { dismiss() }
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(store.resolvedAccentColor)
+                    .frame(width: 56, alignment: .trailing)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
 
-                    if !store.commandQuery.isEmpty {
-                        Button {
-                            store.runCommandSearch("")
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField(
+                    "Run a Scoria command...",
+                    text: Binding(
+                        get: { store.commandQuery },
+                        set: { store.runCommandSearch($0) }
+                    )
+                )
+                .foregroundStyle(.primary)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($isSearchFocused)
+
+                if !store.commandQuery.isEmpty {
+                    Button {
+                        store.runCommandSearch("")
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 8)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
 
-                List {
+            Divider()
+
+            ScrollView {
+                LazyVStack(spacing: 0) {
                     ForEach(store.commandItems) { cmd in
                         Button {
                             store.executeCommand(cmd)
@@ -307,24 +354,21 @@ struct CommandPaletteSheet: View {
                                         .foregroundStyle(.secondary)
                                 }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 11)
+                            .contentShape(Rectangle())
                         }
-                        .listRowBackground(Color.clear)
+                        .buttonStyle(.plain)
+                        Divider().padding(.leading, 16)
                     }
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
             }
-            .background(Color(.systemBackground).ignoresSafeArea())
-            .navigationTitle("Command Palette")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                }
-            }
-            .onAppear {
-                isSearchFocused = true
-            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground).ignoresSafeArea())
+        .onAppear {
+            isSearchFocused = true
         }
     }
 }
@@ -958,4 +1002,394 @@ struct DrawerTagsView: View {
             .scrollContentBackground(.hidden)
         }
     }
+}
+
+struct FileHoldMenuOverlay: View {
+    @ObservedObject var store: VaultStore
+    let entry: FileEntry
+    let onDismiss: () -> Void
+
+    @State private var showingCopyPathSubmenu = false
+    @State private var copiedFeedback: String?
+
+    private var isBookmarked: Bool {
+        store.isFileBookmarked(entry.path)
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.32)
+                .ignoresSafeArea()
+                .onTapGesture(perform: onDismiss)
+
+            VStack(spacing: 0) {
+                HStack {
+                    if showingCopyPathSubmenu {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                showingCopyPathSubmenu = false
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "chevron.left")
+                                    .font(.caption.weight(.semibold))
+                                Text("Copy path")
+                                    .font(.footnote.weight(.medium))
+                            }
+                            .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Text(entry.name)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    if let copiedFeedback {
+                        Text(copiedFeedback)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 14)
+                .padding(.bottom, 10)
+
+                if showingCopyPathSubmenu {
+                    menuDivider
+                    menuRow(title: "Copy Obsidian URL", systemImage: "link") {
+                        UIPasteboard.general.string = store.obsidianURL(for: entry.path)
+                        flashCopiedAndDismiss("Copied")
+                    }
+                    menuRow(title: "Copy vault path", systemImage: "doc.on.clipboard") {
+                        UIPasteboard.general.string = entry.path
+                        flashCopiedAndDismiss("Copied")
+                    }
+                    menuRow(title: "Copy full path", systemImage: "folder") {
+                        let full = store.diskURL(for: entry)?.path ?? entry.path
+                        UIPasteboard.general.string = full
+                        flashCopiedAndDismiss("Copied")
+                    }
+                } else {
+                    HStack(spacing: 0) {
+                        quickActionButton(title: "Rename", systemImage: "pencil", tint: .primary) {
+                            onDismiss()
+                            store.pendingRenameFile = entry
+                        }
+                        quickActionButton(title: "Move", systemImage: "folder", tint: .primary) {
+                            onDismiss()
+                            store.pendingMoveFile = entry
+                        }
+                        quickActionButton(title: "Delete", systemImage: "trash", tint: .red) {
+                            onDismiss()
+                            store.pendingDeleteFile = entry
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+
+                    menuDivider
+
+                    menuRow(title: "Open in new tab", systemImage: "doc.badge.plus") {
+                        onDismiss()
+                        store.openFileEntry(entry, inNewTab: true)
+                    }
+
+                    menuDivider
+
+                    menuRow(title: "Duplicate", systemImage: "square.on.square") {
+                        onDismiss()
+                        store.duplicateFile(entry)
+                    }
+                    menuRow(
+                        title: isBookmarked ? "Remove bookmark" : "Bookmark...",
+                        systemImage: isBookmarked ? "bookmark.fill" : "bookmark"
+                    ) {
+                        onDismiss()
+                        store.toggleBookmark(for: entry.path)
+                    }
+                    if entry.kind == "markdown" {
+                        menuRow(title: "Merge file with...", systemImage: "arrow.triangle.merge") {
+                            onDismiss()
+                            store.pendingMergeSourceFile = entry
+                        }
+                    }
+
+                    menuDivider
+
+                    menuRow(title: "Open version history", systemImage: "clock.arrow.circlepath") {
+                        onDismiss()
+                        store.errorMessage = "Version history requires Obsidian Sync or File recovery and is not available in local vaults yet."
+                    }
+                    menuRow(
+                        title: "Copy path",
+                        systemImage: "list.clipboard",
+                        trailingSystemImage: "chevron.right"
+                    ) {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            showingCopyPathSubmenu = true
+                        }
+                    }
+
+                    menuDivider
+
+                    menuRow(title: "Share", systemImage: "arrow.up.right.square") {
+                        onDismiss()
+                        store.pendingShareFile = entry
+                    }
+                }
+            }
+            .frame(width: 288)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(Color.primary.opacity(0.14), lineWidth: 0.6)
+            )
+            .shadow(color: Color.black.opacity(0.45), radius: 28, y: 12)
+            .padding(.horizontal, 24)
+        }
+        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+    }
+
+    private var menuDivider: some View {
+        Divider()
+            .opacity(0.45)
+            .padding(.vertical, 2)
+    }
+
+    private func quickActionButton(
+        title: String,
+        systemImage: String,
+        tint: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 18, weight: .regular))
+                Text(title)
+                    .font(.caption)
+            }
+            .foregroundStyle(tint)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func menuRow(
+        title: String,
+        systemImage: String,
+        trailingSystemImage: String? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 16, weight: .regular))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20)
+                Text(title)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                Spacer()
+                if let trailingSystemImage {
+                    Image(systemName: trailingSystemImage)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func flashCopiedAndDismiss(_ message: String) {
+        copiedFeedback = message
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            onDismiss()
+        }
+    }
+}
+
+struct MoveFileSheet: View {
+    @ObservedObject var store: VaultStore
+    let entry: FileEntry
+    @Environment(\.dismiss) private var dismiss
+    @State private var filterText = ""
+
+    private var destinationFolders: [String] {
+        let existing = store.listing?.folders ?? []
+        let filtered = filterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? existing
+            : existing.filter { $0.localizedCaseInsensitiveContains(filterText) }
+        return [""] + filtered
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Color.clear.frame(width: 56, height: 1)
+                Spacer()
+                Text("Move \"\(entry.name)\"")
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .foregroundStyle(store.resolvedAccentColor)
+                    .frame(width: 56, alignment: .trailing)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
+
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("Filter folders...", text: $filterText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+
+            Divider()
+
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(destinationFolders, id: \.self) { folder in
+                        let isCurrent = folder.caseInsensitiveCompare(entry.parentFolder) == .orderedSame
+                        Button {
+                            store.moveFile(entry, destinationFolder: folder)
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "folder")
+                                    .foregroundStyle(.secondary)
+                                Text(folder.isEmpty ? "/ (Vault root)" : folder)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                if isCurrent {
+                                    Text("Current")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isCurrent)
+                        Divider().padding(.leading, 16)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground).ignoresSafeArea())
+    }
+}
+
+struct MergeNoteSheet: View {
+    @ObservedObject var store: VaultStore
+    let sourceEntry: FileEntry
+    @Environment(\.dismiss) private var dismiss
+    @State private var filterText = ""
+
+    private var candidateNotes: [FileEntry] {
+        let all = (store.listing?.files ?? []).filter {
+            $0.kind == "markdown" &&
+                $0.path.caseInsensitiveCompare(sourceEntry.path) != .orderedSame
+        }
+        let trimmed = filterText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return all }
+        return all.filter { $0.path.localizedCaseInsensitiveContains(trimmed) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Color.clear.frame(width: 56, height: 1)
+                Spacer()
+                Text("Merge into note")
+                    .font(.headline)
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .foregroundStyle(store.resolvedAccentColor)
+                    .frame(width: 56, alignment: .trailing)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
+
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("Choose target note...", text: $filterText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+
+            Divider()
+
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    if candidateNotes.isEmpty {
+                        Text("No other notes available to merge into.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(16)
+                    } else {
+                        ForEach(candidateNotes) { target in
+                            Button {
+                                store.mergeFile(sourceEntry, into: target.path)
+                                dismiss()
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(MarkdownDocumentHTML.displayTitle(for: target.path))
+                                        .foregroundStyle(.primary)
+                                        .fontWeight(.medium)
+                                    Text(target.path)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 11)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Divider().padding(.leading, 16)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground).ignoresSafeArea())
+    }
+}
+
+struct ShareActivitySheet: UIViewControllerRepresentable {
+    let activityItems: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }

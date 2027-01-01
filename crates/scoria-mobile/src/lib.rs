@@ -18,6 +18,7 @@ use scoria_cache::{
     all_properties, all_tags, index_markdown, note_properties, LinkResolver, MetadataCache,
 };
 use scoria_commands::{hotkey_label, CommandRegistry};
+use scoria_composer::{merge_notes as composer_merge_notes, Placement};
 use scoria_formats::bookmarks::Bookmark;
 use scoria_formats::config::{AppConfig, AppearanceConfig, CorePlugins, CORE_PLUGINS};
 use scoria_formats::properties::{PropertyType, Value as PropertyValue};
@@ -29,7 +30,7 @@ use scoria_search::{
     SearchFile, TaskLine,
 };
 use scoria_text::count::count_note;
-use scoria_vault::{Vault, VaultError};
+use scoria_vault::{TrashOption, Vault, VaultError};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -246,18 +247,7 @@ impl MobileVault {
         let app = vault.app_config().unwrap_or_default();
         let appearance = vault.appearance_config().unwrap_or_default();
         let excluded = ExcludeFilters::new(app.ignore_filters());
-
-        let resolver = LinkResolver::new(vault.files().iter().map(|f| f.path.as_str()));
-        let mut texts = HashMap::new();
-        let mut notes = Vec::new();
-        for file in vault.markdown_files() {
-            if let Ok(text) = std::fs::read_to_string(vault.absolute(&file.path)) {
-                let meta = index_markdown(&text);
-                notes.push((file.path.clone(), meta));
-                texts.insert(file.path.clone(), text);
-            }
-        }
-        let cache = MetadataCache::new(resolver, notes);
+        let (cache, texts) = Self::build_cache(&vault);
 
         Ok(Self {
             vault,
@@ -268,6 +258,26 @@ impl MobileVault {
             excluded,
             editor: None,
         })
+    }
+
+    fn build_cache(vault: &Vault) -> (MetadataCache, HashMap<String, String>) {
+        let resolver = LinkResolver::new(vault.files().iter().map(|f| f.path.as_str()));
+        let mut texts = HashMap::new();
+        let mut notes = Vec::new();
+        for file in vault.markdown_files() {
+            if let Ok(text) = std::fs::read_to_string(vault.absolute(&file.path)) {
+                let meta = index_markdown(&text);
+                notes.push((file.path.clone(), meta));
+                texts.insert(file.path.clone(), text);
+            }
+        }
+        (MetadataCache::new(resolver, notes), texts)
+    }
+
+    fn rebuild_cache(&mut self) {
+        let (cache, texts) = Self::build_cache(&self.vault);
+        self.cache = cache;
+        self.texts = texts;
     }
 
     /// Summary metadata for the currently opened vault.
@@ -579,6 +589,87 @@ impl MobileVault {
         std::fs::create_dir_all(&abs)?;
         self.vault.rescan()?;
         Ok(())
+    }
+
+    /// Renames or moves a vault file from `from_rel` to `to_rel`.
+    pub fn rename_file(&mut self, from_rel: &str, to_rel: &str) -> Result<String, MobileError> {
+        let from_canonical = self.canonical_file_path(from_rel)?;
+        self.vault
+            .rename(&from_canonical, to_rel)
+            .map_err(|err| MobileError::Operation(err.to_string()))?;
+        self.rebuild_cache();
+        Ok(self
+            .vault
+            .files()
+            .iter()
+            .find(|f| f.path.eq_ignore_ascii_case(to_rel))
+            .map(|f| f.path.clone())
+            .unwrap_or_else(|| to_rel.trim_matches('/').to_string()))
+    }
+
+    /// Duplicates a vault file alongside the original and returns the copy's path.
+    pub fn duplicate_file(&mut self, rel: &str) -> Result<String, MobileError> {
+        let canonical = self.canonical_file_path(rel)?;
+        let copied = self
+            .vault
+            .duplicate(&canonical)
+            .map_err(|err| MobileError::Operation(err.to_string()))?;
+        self.rebuild_cache();
+        Ok(copied.path)
+    }
+
+    /// Deletes/trashes a vault file per Obsidian's `trashOption` (or `.trash` fallback).
+    pub fn trash_file(&mut self, rel: &str) -> Result<(), MobileError> {
+        let canonical = self.canonical_file_path(rel)?;
+        let option = TrashOption::from_config(self.app.trash_option.as_deref());
+        self.vault
+            .trash(&canonical, option)
+            .map_err(|err| MobileError::Operation(err.to_string()))?;
+        self.rebuild_cache();
+        Ok(())
+    }
+
+    /// Merges Markdown note `source_rel` into `target_rel` and trashes `source_rel`.
+    pub fn merge_files(
+        &mut self,
+        source_rel: &str,
+        target_rel: &str,
+    ) -> Result<String, MobileError> {
+        let source = self.canonical_file_path(source_rel)?;
+        let target = self.canonical_file_path(target_rel)?;
+        if source.eq_ignore_ascii_case(&target) {
+            return Err(MobileError::Operation(
+                "cannot merge a file into itself".to_string(),
+            ));
+        }
+        if FileKind::from_path(&source) != FileKind::Markdown
+            || FileKind::from_path(&target) != FileKind::Markdown
+        {
+            return Err(MobileError::Operation(
+                "only Markdown notes can be merged".to_string(),
+            ));
+        }
+        let source_text = std::fs::read_to_string(self.vault.absolute(&source))?;
+        let target_text = std::fs::read_to_string(self.vault.absolute(&target))?;
+        let merged = composer_merge_notes(&target_text, &source_text, Placement::Append, &|s| {
+            s.to_string()
+        });
+        self.vault.write_bytes(&target, merged.as_bytes())?;
+        let option = TrashOption::from_config(self.app.trash_option.as_deref());
+        self.vault
+            .trash(&source, option)
+            .map_err(|err| MobileError::Operation(err.to_string()))?;
+        self.rebuild_cache();
+        Ok(target)
+    }
+
+    fn canonical_file_path(&self, rel: &str) -> Result<String, MobileError> {
+        self.vault
+            .files()
+            .iter()
+            .find(|f| f.path.eq_ignore_ascii_case(rel))
+            .map(|f| f.path.clone())
+            .ok_or_else(|| MobileError::NotFound(rel.to_string()))
     }
 
     /// Resolves a wikilink or path (`"Note#Heading"`) from `source_path`.
@@ -1268,5 +1359,18 @@ mod tests {
             .folders
             .iter()
             .any(|f| f == "Projects/Field"));
+
+        let copy = mv.duplicate_file("Notes/Target.md").unwrap();
+        assert_eq!(copy, "Notes/Target 1.md");
+        let moved = mv.rename_file(&copy, "Projects/Field/Moved.md").unwrap();
+        assert_eq!(moved, "Projects/Field/Moved.md");
+        mv.merge_files(&moved, "Index.md").unwrap();
+        assert!(mv.read_note(&moved).is_err());
+        let merged_index = mv.read_note("Index.md").unwrap();
+        assert!(merged_index.content.contains("Hello mobile Scoria."));
+
+        mv.create_note("Notes/Temp.md", "# Temp\n").unwrap();
+        mv.trash_file("Notes/Temp.md").unwrap();
+        assert!(mv.read_note("Notes/Temp.md").is_err());
     }
 }

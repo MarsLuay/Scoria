@@ -5872,6 +5872,7 @@ version = "0.9.0"
 dependencies = [
  "scoria-cache",
  "scoria-commands",
+ "scoria-composer",
  "scoria-formats",
  "scoria-markdown",
  "scoria-search",

@@ -519,6 +519,46 @@ final class ScoriaVaultSession {
         }
     }
 
+    func renameFile(from sourcePath: String, to destinationPath: String) throws -> String {
+        try sourcePath.withCString { cFrom in
+            try destinationPath.withCString { cTo in
+                try ScoriaBridge.takeOwnedString(
+                    scoria_mobile_rename_file(handle, cFrom, cTo),
+                    fallbackError: "Unable to rename \(sourcePath)"
+                )
+            }
+        }
+    }
+
+    func duplicateFile(at relativePath: String) throws -> String {
+        try relativePath.withCString { cPath in
+            try ScoriaBridge.takeOwnedString(
+                scoria_mobile_duplicate_file(handle, cPath),
+                fallbackError: "Unable to duplicate \(relativePath)"
+            )
+        }
+    }
+
+    func trashFile(at relativePath: String) throws {
+        let ok = relativePath.withCString { cPath in
+            scoria_mobile_trash_file(handle, cPath)
+        }
+        if !ok {
+            throw ScoriaBridge.lastError(fallback: "Unable to delete \(relativePath)")
+        }
+    }
+
+    func mergeNotes(source sourcePath: String, into targetPath: String) throws {
+        let ok = sourcePath.withCString { cSource in
+            targetPath.withCString { cTarget in
+                scoria_mobile_merge_notes(handle, cSource, cTarget)
+            }
+        }
+        if !ok {
+            throw ScoriaBridge.lastError(fallback: "Unable to merge \(sourcePath) into \(targetPath)")
+        }
+    }
+
     func settings() throws -> MobileSettings {
         try ScoriaBridge.decodeJSON(
             scoria_mobile_settings_json(handle),

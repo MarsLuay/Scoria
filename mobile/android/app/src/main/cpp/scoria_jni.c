@@ -426,3 +426,97 @@ Java_cc_scoria_mobile_ScoriaNative_nativeTagsJson(JNIEnv *env, jclass clazz, jlo
         scoria_mobile_tags_json((const ScoriaMobileVault *)(intptr_t)handle)
     );
 }
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeRenameFile(
+    JNIEnv *env,
+    jclass clazz,
+    jlong handle,
+    jstring from_rel,
+    jstring to_rel
+) {
+    (void)clazz;
+    if (handle == 0 || from_rel == NULL || to_rel == NULL) {
+        return NULL;
+    }
+    const char *c_from = (*env)->GetStringUTFChars(env, from_rel, NULL);
+    if (c_from == NULL) {
+        return NULL;
+    }
+    const char *c_to = (*env)->GetStringUTFChars(env, to_rel, NULL);
+    if (c_to == NULL) {
+        (*env)->ReleaseStringUTFChars(env, from_rel, c_from);
+        return NULL;
+    }
+    char *out = scoria_mobile_rename_file((ScoriaMobileVault *)(intptr_t)handle, c_from, c_to);
+    (*env)->ReleaseStringUTFChars(env, to_rel, c_to);
+    (*env)->ReleaseStringUTFChars(env, from_rel, c_from);
+    return take_owned_string(env, out);
+}
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeDuplicateFile(
+    JNIEnv *env,
+    jclass clazz,
+    jlong handle,
+    jstring rel_path
+) {
+    (void)clazz;
+    if (handle == 0 || rel_path == NULL) {
+        return NULL;
+    }
+    const char *c_rel = (*env)->GetStringUTFChars(env, rel_path, NULL);
+    if (c_rel == NULL) {
+        return NULL;
+    }
+    char *out = scoria_mobile_duplicate_file((ScoriaMobileVault *)(intptr_t)handle, c_rel);
+    (*env)->ReleaseStringUTFChars(env, rel_path, c_rel);
+    return take_owned_string(env, out);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeTrashFile(
+    JNIEnv *env,
+    jclass clazz,
+    jlong handle,
+    jstring rel_path
+) {
+    (void)clazz;
+    if (handle == 0 || rel_path == NULL) {
+        return JNI_FALSE;
+    }
+    const char *c_rel = (*env)->GetStringUTFChars(env, rel_path, NULL);
+    if (c_rel == NULL) {
+        return JNI_FALSE;
+    }
+    bool ok = scoria_mobile_trash_file((ScoriaMobileVault *)(intptr_t)handle, c_rel);
+    (*env)->ReleaseStringUTFChars(env, rel_path, c_rel);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeMergeNotes(
+    JNIEnv *env,
+    jclass clazz,
+    jlong handle,
+    jstring source_rel,
+    jstring target_rel
+) {
+    (void)clazz;
+    if (handle == 0 || source_rel == NULL || target_rel == NULL) {
+        return JNI_FALSE;
+    }
+    const char *c_source = (*env)->GetStringUTFChars(env, source_rel, NULL);
+    if (c_source == NULL) {
+        return JNI_FALSE;
+    }
+    const char *c_target = (*env)->GetStringUTFChars(env, target_rel, NULL);
+    if (c_target == NULL) {
+        (*env)->ReleaseStringUTFChars(env, source_rel, c_source);
+        return JNI_FALSE;
+    }
+    bool ok = scoria_mobile_merge_notes((ScoriaMobileVault *)(intptr_t)handle, c_source, c_target);
+    (*env)->ReleaseStringUTFChars(env, target_rel, c_target);
+    (*env)->ReleaseStringUTFChars(env, source_rel, c_source);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}

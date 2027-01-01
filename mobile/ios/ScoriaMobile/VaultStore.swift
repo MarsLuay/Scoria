@@ -204,6 +204,12 @@ struct NoteTab: Identifiable, Equatable {
         historyIndex + 1 < history.count
     }
 
+    mutating func replacePath(matching oldPath: String, with newPath: String) {
+        history = history.map {
+            $0.caseInsensitiveCompare(oldPath) == .orderedSame ? newPath : $0
+        }
+    }
+
     mutating func navigate(to path: String) {
         if currentPath.caseInsensitiveCompare(path) == .orderedSame {
             return
@@ -377,6 +383,75 @@ private actor VaultSessionWorker {
         return (info, listing, tree)
     }
 
+    func renameFile(
+        from sourcePath: String,
+        to destinationPath: String,
+        sortOrder: FileSortOrder = .nameAsc
+    ) throws -> (String, VaultInfo, VaultListing, [VaultTreeNode], [BookmarkEntry], [VaultPropertyEntry], [VaultTagEntry]) {
+        guard let session else {
+            throw ScoriaBridgeError.ffiError("No vault is currently open.")
+        }
+        let newPath = try session.renameFile(from: sourcePath, to: destinationPath)
+        let info = try session.info()
+        let listing = try session.listFiles()
+        let tree = VaultTreeBuilder.build(from: listing, sortOrder: sortOrder)
+        let bookmarks = (try? session.listBookmarks()) ?? []
+        let props = (try? session.listAllProperties()) ?? []
+        let tags = (try? session.listTags()) ?? []
+        return (newPath, info, listing, tree, bookmarks, props, tags)
+    }
+
+    func duplicateFile(
+        at path: String,
+        sortOrder: FileSortOrder = .nameAsc
+    ) throws -> (String, VaultInfo, VaultListing, [VaultTreeNode], [VaultPropertyEntry], [VaultTagEntry]) {
+        guard let session else {
+            throw ScoriaBridgeError.ffiError("No vault is currently open.")
+        }
+        let copyPath = try session.duplicateFile(at: path)
+        let info = try session.info()
+        let listing = try session.listFiles()
+        let tree = VaultTreeBuilder.build(from: listing, sortOrder: sortOrder)
+        let props = (try? session.listAllProperties()) ?? []
+        let tags = (try? session.listTags()) ?? []
+        return (copyPath, info, listing, tree, props, tags)
+    }
+
+    func trashFile(
+        at path: String,
+        sortOrder: FileSortOrder = .nameAsc
+    ) throws -> (VaultInfo, VaultListing, [VaultTreeNode], [BookmarkEntry], [VaultPropertyEntry], [VaultTagEntry]) {
+        guard let session else {
+            throw ScoriaBridgeError.ffiError("No vault is currently open.")
+        }
+        try session.trashFile(at: path)
+        let info = try session.info()
+        let listing = try session.listFiles()
+        let tree = VaultTreeBuilder.build(from: listing, sortOrder: sortOrder)
+        let bookmarks = (try? session.listBookmarks()) ?? []
+        let props = (try? session.listAllProperties()) ?? []
+        let tags = (try? session.listTags()) ?? []
+        return (info, listing, tree, bookmarks, props, tags)
+    }
+
+    func mergeNotes(
+        source sourcePath: String,
+        into targetPath: String,
+        sortOrder: FileSortOrder = .nameAsc
+    ) throws -> (VaultInfo, VaultListing, [VaultTreeNode], NoteView, [VaultPropertyEntry], [VaultTagEntry]) {
+        guard let session else {
+            throw ScoriaBridgeError.ffiError("No vault is currently open.")
+        }
+        try session.mergeNotes(source: sourcePath, into: targetPath)
+        let info = try session.info()
+        let listing = try session.listFiles()
+        let tree = VaultTreeBuilder.build(from: listing, sortOrder: sortOrder)
+        let note = try session.readNote(at: targetPath)
+        let props = (try? session.listAllProperties()) ?? []
+        let tags = (try? session.listTags()) ?? []
+        return (info, listing, tree, note, props, tags)
+    }
+
     func close() {
         session = nil
     }
@@ -440,6 +515,12 @@ final class VaultStore: ObservableObject {
 
     @Published var showingNewNotePrompt = false
     @Published var showingNewFolderPrompt = false
+    @Published var contextMenuFile: FileEntry?
+    @Published var pendingRenameFile: FileEntry?
+    @Published var pendingMoveFile: FileEntry?
+    @Published var pendingDeleteFile: FileEntry?
+    @Published var pendingMergeSourceFile: FileEntry?
+    @Published var pendingShareFile: FileEntry?
     @Published var showingSettings = false
     @Published var selectedLanguage: AppLanguage
     @Published private(set) var settings: MobileSettings?
@@ -660,6 +741,12 @@ final class VaultStore: ObservableObject {
         isDrawerOpen = false
         isRightDrawerOpen = false
         showingSettings = false
+        contextMenuFile = nil
+        pendingRenameFile = nil
+        pendingMoveFile = nil
+        pendingDeleteFile = nil
+        pendingMergeSourceFile = nil
+        pendingShareFile = nil
         settings = nil
         themeCss = ""
         bookmarks = []
@@ -881,18 +968,187 @@ final class VaultStore: ObservableObject {
 
     var isActiveNoteBookmarked: Bool {
         guard let activePath = activeNote?.path else { return false }
-        return bookmarks.contains {
+        return isFileBookmarked(activePath)
+    }
+
+    func isFileBookmarked(_ path: String) -> Bool {
+        bookmarks.contains {
             $0.kind == "file" &&
                 $0.subpath == nil &&
-                ($0.path?.caseInsensitiveCompare(activePath) == .orderedSame)
+                ($0.path?.caseInsensitiveCompare(path) == .orderedSame)
         }
     }
 
     func toggleBookmarkForActiveNote() {
         guard let path = activeNote?.path else { return }
+        toggleBookmark(for: path)
+    }
+
+    func toggleBookmark(for path: String) {
         Task {
             do {
                 self.bookmarks = try await worker.toggleFileBookmark(at: path)
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func obsidianURL(for path: String) -> String {
+        let vaultName = (sessionInfo?.name ?? "Vault")
+            .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Vault"
+        let encodedFile = path.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? path
+        return "obsidian://open?vault=\(vaultName)&file=\(encodedFile)"
+    }
+
+    func diskURL(for entry: FileEntry) -> URL? {
+        activeURL?.appendingPathComponent(entry.path)
+    }
+
+    func renameFile(_ entry: FileEntry, newName rawName: String) {
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              !trimmed.contains("/"),
+              !trimmed.contains("\\"),
+              !trimmed.contains(":") else {
+            errorMessage = "Enter a valid file name."
+            return
+        }
+        let targetName: String
+        if entry.kind == "markdown" && !trimmed.lowercased().hasSuffix(".md") {
+            targetName = "\(trimmed).md"
+        } else {
+            targetName = trimmed
+        }
+        let destination = entry.parentFolder.isEmpty ? targetName : "\(entry.parentFolder)/\(targetName)"
+        moveOrRenameFile(entry, destinationPath: destination)
+    }
+
+    func moveFile(_ entry: FileEntry, destinationFolder rawFolder: String) {
+        let cleanedFolder = rawFolder.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        let destination = cleanedFolder.isEmpty ? entry.name : "\(cleanedFolder)/\(entry.name)"
+        moveOrRenameFile(entry, destinationPath: destination)
+    }
+
+    private func moveOrRenameFile(_ entry: FileEntry, destinationPath: String) {
+        let sortOrder = fileSortOrder
+        errorMessage = nil
+        Task {
+            do {
+                if self.isEditing, self.activeNote?.path.caseInsensitiveCompare(entry.path) == .orderedSame {
+                    _ = try await worker.saveEditor()
+                    await worker.closeEditor()
+                    self.isEditing = false
+                    self.editorState = nil
+                }
+                let (newPath, info, listing, tree, bookmarks, props, tags) = try await worker.renameFile(
+                    from: entry.path,
+                    to: destinationPath,
+                    sortOrder: sortOrder
+                )
+                self.sessionInfo = info
+                self.listing = listing
+                self.treeNodes = tree
+                self.bookmarks = bookmarks
+                self.vaultProperties = props
+                self.vaultTags = tags
+                for idx in self.tabs.indices {
+                    self.tabs[idx].replacePath(matching: entry.path, with: newPath)
+                }
+                if self.activeNote?.path.caseInsensitiveCompare(entry.path) == .orderedSame {
+                    self.activeNote = try? await worker.readNote(at: newPath)
+                }
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func duplicateFile(_ entry: FileEntry) {
+        let sortOrder = fileSortOrder
+        errorMessage = nil
+        Task {
+            do {
+                let (copyPath, info, listing, tree, props, tags) = try await worker.duplicateFile(
+                    at: entry.path,
+                    sortOrder: sortOrder
+                )
+                self.sessionInfo = info
+                self.listing = listing
+                self.treeNodes = tree
+                self.vaultProperties = props
+                self.vaultTags = tags
+                if entry.kind == "markdown" {
+                    self.openNote(at: copyPath, inNewTab: false)
+                    self.isDrawerOpen = false
+                }
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func deleteFile(_ entry: FileEntry) {
+        let sortOrder = fileSortOrder
+        errorMessage = nil
+        Task {
+            do {
+                if self.isEditing, self.activeNote?.path.caseInsensitiveCompare(entry.path) == .orderedSame {
+                    await worker.closeEditor()
+                    self.isEditing = false
+                    self.editorState = nil
+                }
+                let (info, listing, tree, bookmarks, props, tags) = try await worker.trashFile(
+                    at: entry.path,
+                    sortOrder: sortOrder
+                )
+                self.sessionInfo = info
+                self.listing = listing
+                self.treeNodes = tree
+                self.bookmarks = bookmarks
+                self.vaultProperties = props
+                self.vaultTags = tags
+                let matchingIDs = self.tabs
+                    .filter { $0.currentPath.caseInsensitiveCompare(entry.path) == .orderedSame }
+                    .map(\.id)
+                for tabID in matchingIDs {
+                    self.closeTab(tabID)
+                }
+                if self.activeNote?.path.caseInsensitiveCompare(entry.path) == .orderedSame {
+                    self.activeNote = nil
+                }
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func mergeFile(_ source: FileEntry, into targetPath: String) {
+        let sortOrder = fileSortOrder
+        errorMessage = nil
+        Task {
+            do {
+                if self.isEditing, self.activeNote?.path.caseInsensitiveCompare(source.path) == .orderedSame {
+                    _ = try await worker.saveEditor()
+                    await worker.closeEditor()
+                    self.isEditing = false
+                    self.editorState = nil
+                }
+                let (info, listing, tree, targetNote, props, tags) = try await worker.mergeNotes(
+                    source: source.path,
+                    into: targetPath,
+                    sortOrder: sortOrder
+                )
+                self.sessionInfo = info
+                self.listing = listing
+                self.treeNodes = tree
+                self.vaultProperties = props
+                self.vaultTags = tags
+                for idx in self.tabs.indices {
+                    self.tabs[idx].replacePath(matching: source.path, with: targetNote.path)
+                }
+                self.activeNote = targetNote
+                self.isDrawerOpen = false
             } catch {
                 self.errorMessage = error.localizedDescription
             }

@@ -7,6 +7,7 @@ struct ContentView: View {
     @State private var showingTabsSheet = false
     @State private var newNoteTitle = ""
     @State private var newFolderPath = ""
+    @State private var renameFileText = ""
 
     var body: some View {
         Group {
@@ -26,43 +27,76 @@ struct ContentView: View {
                 .tint(store.resolvedAccentColor)
             }
         }
-        .sheet(isPresented: $showingFolderPicker) {
-            FolderPicker(
-                onPick: { url in
-                    showingFolderPicker = false
-                    store.openPickedFolder(url)
-                },
-                onCancel: {
-                    showingFolderPicker = false
-                }
-            )
-            .ignoresSafeArea()
-            .preferredColorScheme(store.resolvedColorScheme)
-        }
-        .sheet(item: $store.selectedFile) { entry in
-            FileMetadataSheet(entry: entry)
-                .tint(store.resolvedAccentColor)
+        .background {
+            Color.clear.sheet(isPresented: $showingFolderPicker) {
+                FolderPicker(
+                    onPick: { url in
+                        showingFolderPicker = false
+                        store.openPickedFolder(url)
+                    },
+                    onCancel: {
+                        showingFolderPicker = false
+                    }
+                )
+                .ignoresSafeArea()
                 .preferredColorScheme(store.resolvedColorScheme)
+            }
         }
-        .sheet(isPresented: $showingTabsSheet) {
-            TabsSwitcherSheet(store: store, isPresented: $showingTabsSheet)
-                .tint(store.resolvedAccentColor)
-                .preferredColorScheme(store.resolvedColorScheme)
+        .background {
+            Color.clear.sheet(item: $store.selectedFile) { entry in
+                FileMetadataSheet(entry: entry)
+                    .tint(store.resolvedAccentColor)
+                    .modifier(SheetThemeModifier(scheme: store.resolvedColorScheme))
+            }
         }
-        .sheet(isPresented: $store.showingQuickSwitcher) {
-            QuickSwitcherSheet(store: store)
-                .tint(store.resolvedAccentColor)
-                .preferredColorScheme(store.resolvedColorScheme)
+        .background {
+            Color.clear.sheet(isPresented: $showingTabsSheet) {
+                TabsSwitcherSheet(store: store, isPresented: $showingTabsSheet)
+                    .tint(store.resolvedAccentColor)
+                    .modifier(SheetThemeModifier(scheme: store.resolvedColorScheme))
+            }
         }
-        .sheet(isPresented: $store.showingCommandPalette) {
-            CommandPaletteSheet(store: store)
-                .tint(store.resolvedAccentColor)
-                .preferredColorScheme(store.resolvedColorScheme)
+        .background {
+            Color.clear.sheet(isPresented: $store.showingQuickSwitcher) {
+                QuickSwitcherSheet(store: store)
+                    .tint(store.resolvedAccentColor)
+                    .modifier(SheetThemeModifier(scheme: store.resolvedColorScheme))
+            }
         }
-        .sheet(isPresented: $store.showingSettings) {
-            SettingsSheetView(store: store)
-                .tint(store.resolvedAccentColor)
-                .preferredColorScheme(store.resolvedColorScheme)
+        .background {
+            Color.clear.sheet(isPresented: $store.showingCommandPalette) {
+                CommandPaletteSheet(store: store)
+                    .tint(store.resolvedAccentColor)
+                    .modifier(SheetThemeModifier(scheme: store.resolvedColorScheme))
+            }
+        }
+        .background {
+            Color.clear.sheet(isPresented: $store.showingSettings) {
+                SettingsSheetView(store: store)
+                    .tint(store.resolvedAccentColor)
+                    .modifier(SheetThemeModifier(scheme: store.resolvedColorScheme))
+            }
+        }
+        .background {
+            Color.clear.sheet(item: $store.pendingMoveFile) { entry in
+                MoveFileSheet(store: store, entry: entry)
+                    .tint(store.resolvedAccentColor)
+                    .modifier(SheetThemeModifier(scheme: store.resolvedColorScheme))
+            }
+        }
+        .background {
+            Color.clear.sheet(item: $store.pendingMergeSourceFile) { entry in
+                MergeNoteSheet(store: store, sourceEntry: entry)
+                    .tint(store.resolvedAccentColor)
+                    .modifier(SheetThemeModifier(scheme: store.resolvedColorScheme))
+            }
+        }
+        .background {
+            Color.clear.sheet(item: $store.pendingShareFile) { entry in
+                let shareItem: Any = store.diskURL(for: entry) ?? entry.path
+                ShareActivitySheet(activityItems: [shareItem])
+                    .modifier(SheetThemeModifier(scheme: store.resolvedColorScheme))
+            }
         }
         .preferredColorScheme(store.resolvedColorScheme)
         .onAppear {
@@ -97,6 +131,51 @@ struct ContentView: View {
         } message: {
             Text("Creates a new folder in the vault.")
         }
+        .onChange(of: store.pendingRenameFile?.id) { _ in
+            if let entry = store.pendingRenameFile {
+                renameFileText = entry.kind == "markdown"
+                    ? MarkdownDocumentHTML.displayTitle(for: entry.path)
+                    : entry.name
+            }
+        }
+        .alert(
+            "Rename File",
+            isPresented: Binding(
+                get: { store.pendingRenameFile != nil },
+                set: { if !$0 { store.pendingRenameFile = nil } }
+            ),
+            presenting: store.pendingRenameFile
+        ) { entry in
+            TextField("New name", text: $renameFileText)
+            Button("Cancel", role: .cancel) {
+                store.pendingRenameFile = nil
+            }
+            Button("Rename") {
+                let nextName = renameFileText
+                store.pendingRenameFile = nil
+                store.renameFile(entry, newName: nextName)
+            }
+        } message: { entry in
+            Text("Rename \"\(entry.name)\" inside the vault.")
+        }
+        .alert(
+            "Delete File?",
+            isPresented: Binding(
+                get: { store.pendingDeleteFile != nil },
+                set: { if !$0 { store.pendingDeleteFile = nil } }
+            ),
+            presenting: store.pendingDeleteFile
+        ) { entry in
+            Button("Cancel", role: .cancel) {
+                store.pendingDeleteFile = nil
+            }
+            Button("Delete", role: .destructive) {
+                store.pendingDeleteFile = nil
+                store.deleteFile(entry)
+            }
+        } message: { entry in
+            Text("Are you sure you want to delete \"\(entry.name)\"?")
+        }
     }
 
     private func syncWindowInterfaceStyle(_ scheme: ColorScheme?) {
@@ -114,6 +193,61 @@ struct ContentView: View {
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
             for window in scene.windows {
                 window.overrideUserInterfaceStyle = style
+            }
+        }
+    }
+}
+
+private struct SheetThemeModifier: ViewModifier {
+    let scheme: ColorScheme?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            content
+                .preferredColorScheme(scheme)
+                .presentationBackground(Color(.systemBackground))
+                .background(SheetStyleSyncView(scheme: scheme))
+        } else {
+            content
+                .preferredColorScheme(scheme)
+                .background(SheetStyleSyncView(scheme: scheme))
+        }
+    }
+}
+
+private struct SheetStyleSyncView: UIViewRepresentable {
+    let scheme: ColorScheme?
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView(frame: .zero)
+        view.isHidden = true
+        view.isUserInteractionEnabled = false
+        applyStyle(on: view)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        applyStyle(on: uiView)
+    }
+
+    private func applyStyle(on view: UIView) {
+        let style: UIUserInterfaceStyle
+        switch scheme {
+        case .dark:
+            style = .dark
+        case .light:
+            style = .light
+        case .none:
+            style = .unspecified
+        @unknown default:
+            style = .unspecified
+        }
+        DispatchQueue.main.async {
+            view.window?.overrideUserInterfaceStyle = style
+            var current: UIView? = view
+            while let superview = current?.superview {
+                superview.overrideUserInterfaceStyle = style
+                current = superview
             }
         }
     }
@@ -392,6 +526,13 @@ private struct VaultWorkspaceShell: View {
             && !store.showingCommandPalette
             && !store.showingSettings
             && !store.showingNewNotePrompt
+            && !store.showingNewFolderPrompt
+            && store.contextMenuFile == nil
+            && store.pendingRenameFile == nil
+            && store.pendingMoveFile == nil
+            && store.pendingDeleteFile == nil
+            && store.pendingMergeSourceFile == nil
+            && store.pendingShareFile == nil
             && store.selectedFile == nil
     }
 
@@ -591,6 +732,15 @@ private struct VaultWorkspaceShell: View {
             }
             .onChange(of: store.autoRevealActiveFile) { _ in
                 revealActiveFileIfNeeded()
+            }
+            .overlay {
+                if let menuEntry = store.contextMenuFile {
+                    FileHoldMenuOverlay(store: store, entry: menuEntry) {
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            store.contextMenuFile = nil
+                        }
+                    }
+                }
             }
         }
     }
@@ -1093,7 +1243,13 @@ private struct NavigationDrawerView: View {
                             folders: store.filteredFolders,
                             files: store.filteredFiles,
                             activePath: store.activeNote?.path,
-                            onSelectFile: { store.openFileEntry($0) }
+                            onSelectFile: { store.openFileEntry($0) },
+                            onLongPressFile: { entry in
+                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                                    store.contextMenuFile = entry
+                                }
+                            }
                         )
                     } else if store.treeNodes.isEmpty {
                         Text("This vault has no visible folders or files.")
@@ -1106,7 +1262,13 @@ private struct NavigationDrawerView: View {
                                 node: node,
                                 expandedFolders: $expandedFolders,
                                 activePath: store.activeNote?.path,
-                                onSelectFile: { store.openFileEntry($0) }
+                                onSelectFile: { store.openFileEntry($0) },
+                                onLongPressFile: { entry in
+                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                    withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                                        store.contextMenuFile = entry
+                                    }
+                                }
                             )
                         }
                     }
@@ -1321,7 +1483,9 @@ private struct TabsSwitcherSheet: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         isPresented = false
-                        store.openQuickSwitcher()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            store.openQuickSwitcher()
+                        }
                     } label: {
                         Label("New Tab", systemImage: "plus")
                     }
@@ -1339,6 +1503,7 @@ private struct SearchResultsSections: View {
     let files: [FileEntry]
     let activePath: String?
     let onSelectFile: (FileEntry) -> Void
+    let onLongPressFile: (FileEntry) -> Void
 
     var body: some View {
         if !folders.isEmpty {
@@ -1359,10 +1524,10 @@ private struct SearchResultsSections: View {
                     FileRowButton(
                         entry: entry,
                         subtitle: entry.parentFolder.isEmpty ? "/" : entry.parentFolder,
-                        isSelected: entry.path == activePath
-                    ) {
-                        onSelectFile(entry)
-                    }
+                        isSelected: activePath.map { entry.path.caseInsensitiveCompare($0) == .orderedSame } ?? false,
+                        action: { onSelectFile(entry) },
+                        onLongPress: { onLongPressFile(entry) }
+                    )
                 }
             }
         }
@@ -1374,6 +1539,7 @@ private struct VaultTreeRow: View {
     @Binding var expandedFolders: Set<String>
     let activePath: String?
     let onSelectFile: (FileEntry) -> Void
+    let onLongPressFile: (FileEntry) -> Void
 
     var body: some View {
         switch node {
@@ -1399,7 +1565,8 @@ private struct VaultTreeRow: View {
                             node: child,
                             expandedFolders: $expandedFolders,
                             activePath: activePath,
-                            onSelectFile: onSelectFile
+                            onSelectFile: onSelectFile,
+                            onLongPressFile: onLongPressFile
                         )
                     }
                 }
@@ -1421,10 +1588,10 @@ private struct VaultTreeRow: View {
             FileRowButton(
                 entry: entry,
                 subtitle: nil,
-                isSelected: activePath.map { entry.path.caseInsensitiveCompare($0) == .orderedSame } ?? false
-            ) {
-                onSelectFile(entry)
-            }
+                isSelected: activePath.map { entry.path.caseInsensitiveCompare($0) == .orderedSame } ?? false,
+                action: { onSelectFile(entry) },
+                onLongPress: { onLongPressFile(entry) }
+            )
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
             .listRowInsets(EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8))
@@ -1437,45 +1604,45 @@ private struct FileRowButton: View {
     let subtitle: String?
     let isSelected: Bool
     let action: () -> Void
+    let onLongPress: () -> Void
 
     private var displayName: String {
         entry.kind == "markdown" ? MarkdownDocumentHTML.displayTitle(for: entry.path) : entry.name
     }
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                if entry.kind != "markdown" {
-                    Image(systemName: iconName(for: entry.kind))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 18)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(displayName)
-                        .font(.body)
-                        .fontWeight(isSelected ? .medium : .regular)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-
-                Spacer()
+        HStack(spacing: 10) {
+            if entry.kind != "markdown" {
+                Image(systemName: iconName(for: entry.kind))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isSelected ? Color(.tertiarySystemFill) : Color.clear)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(displayName)
+                    .font(.body)
+                    .fontWeight(isSelected ? .medium : .regular)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer()
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(isSelected ? Color(.tertiarySystemFill) : Color.clear)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onTapGesture(perform: action)
+        .onLongPressGesture(minimumDuration: 0.35, perform: onLongPress)
     }
 
     private func iconName(for kind: String) -> String {
