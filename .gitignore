@@ -32,3 +32,11 @@ Untitled [0-9]*.base
 # Xcode per-user workspace state.
 **/xcuserdata/
 **/DerivedData/
+
+# Android Gradle and generated Rust JNI build artifacts.
+/mobile/android/.gradle/
+/mobile/android/.cxx/
+/mobile/android/local.properties
+/mobile/android/app/build/
+/mobile/android/app/.cxx/
+/mobile/android/app/src/main/jniLibs/
