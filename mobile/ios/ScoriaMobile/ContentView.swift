@@ -356,7 +356,9 @@ private struct VaultWorkspaceShell: View {
             let maxOffset: CGFloat = drawerWidth
             let offsetX = min(maxOffset, max(minOffset, baseOffset + (isDraggingSidebar ? dragTranslation : 0)))
             let progress = min(1, abs(offsetX) / drawerWidth)
-            let springAnim = Animation.spring(response: 0.28, dampingFraction: 0.88)
+            let leftProgress = min(1, max(0, offsetX / drawerWidth))
+            let rightProgress = min(1, max(0, -offsetX / drawerWidth))
+            let springAnim = Animation.spring(response: 0.24, dampingFraction: 0.92)
 
             ZStack {
                 VStack(spacing: 0) {
@@ -404,72 +406,91 @@ private struct VaultWorkspaceShell: View {
                         onShowCommands: { store.openCommandPalette() }
                     )
                 }
-                .offset(x: offsetX * 0.16)
+                .offset(x: offsetX * 0.14)
 
-                if progress > 0.001 {
-                    Color.black.opacity(0.32 * progress)
-                        .ignoresSafeArea()
-                        .onTapGesture {
+                Color.black.opacity(0.32 * progress)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(store.isDrawerOpen || store.isRightDrawerOpen)
+                    .onTapGesture {
+                        withAnimation(springAnim) {
+                            store.isDrawerOpen = false
+                            store.isRightDrawerOpen = false
+                        }
+                    }
+
+                HStack(spacing: 0) {
+                    NavigationDrawerView(
+                        store: store,
+                        info: info,
+                        expandedFolders: $expandedFolders,
+                        onPickAnotherVault: {
                             withAnimation(springAnim) {
                                 store.isDrawerOpen = false
+                            }
+                            onPickAnotherVault()
+                        },
+                        onCloseDrawer: {
+                            withAnimation(springAnim) {
+                                store.isDrawerOpen = false
+                            }
+                        }
+                    )
+                    .frame(width: drawerWidth)
+                    .background(
+                        Color(.systemBackground)
+                            .ignoresSafeArea()
+                            .shadow(
+                                color: .black.opacity(leftProgress > 0.005 ? 0.18 * leftProgress : 0),
+                                radius: 14,
+                                x: 4,
+                                y: 0
+                            )
+                    )
+                    .offset(x: min(0, max(-drawerWidth, offsetX - drawerWidth)))
+                    .allowsHitTesting(leftProgress > 0.02)
+                    .accessibilityHidden(!store.isDrawerOpen)
+
+                    Spacer(minLength: 0)
+                }
+
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+
+                    RightSideInspectorDrawer(
+                        store: store,
+                        note: store.activeNote,
+                        onClose: {
+                            withAnimation(springAnim) {
                                 store.isRightDrawerOpen = false
                             }
                         }
-                }
-
-                if offsetX > 0.5 || store.isDrawerOpen {
-                    HStack(spacing: 0) {
-                        NavigationDrawerView(
-                            store: store,
-                            info: info,
-                            expandedFolders: $expandedFolders,
-                            onPickAnotherVault: {
-                                withAnimation(springAnim) {
-                                    store.isDrawerOpen = false
-                                }
-                                onPickAnotherVault()
-                            },
-                            onCloseDrawer: {
-                                withAnimation(springAnim) {
-                                    store.isDrawerOpen = false
-                                }
-                            }
-                        )
-                        .frame(width: drawerWidth)
-                        .background(Color(.systemBackground))
-                        .shadow(color: .black.opacity(0.18), radius: 14, x: 4, y: 0)
-                        .offset(x: offsetX - drawerWidth)
-
-                        Spacer(minLength: 0)
-                    }
-                }
-
-                if offsetX < -0.5 || store.isRightDrawerOpen {
-                    HStack(spacing: 0) {
-                        Spacer(minLength: 0)
-
-                        RightSideInspectorDrawer(
-                            store: store,
-                            note: store.activeNote,
-                            onClose: {
-                                withAnimation(springAnim) {
-                                    store.isRightDrawerOpen = false
-                                }
-                            }
-                        )
-                        .frame(width: drawerWidth)
-                        .background(Color(.systemBackground))
-                        .shadow(color: .black.opacity(0.18), radius: 14, x: -4, y: 0)
-                        .offset(x: drawerWidth + offsetX)
-                    }
+                    )
+                    .frame(width: drawerWidth)
+                    .background(
+                        Color(.systemBackground)
+                            .ignoresSafeArea()
+                            .shadow(
+                                color: .black.opacity(rightProgress > 0.005 ? 0.18 * rightProgress : 0),
+                                radius: 14,
+                                x: -4,
+                                y: 0
+                            )
+                    )
+                    .offset(x: max(0, min(drawerWidth, drawerWidth + offsetX)))
+                    .allowsHitTesting(rightProgress > 0.02)
+                    .accessibilityHidden(!store.isRightDrawerOpen)
                 }
             }
             .background(
                 SidebarPanBridge(
                     isEnabled: canSwipeSidebars,
                     onChanged: { dx in
-                        isDraggingSidebar = true
-                        dragTranslation = dx
+                        var tx = Transaction(animation: nil)
+                        tx.disablesAnimations = true
+                        withTransaction(tx) {
+                            isDraggingSidebar = true
+                            dragTranslation = dx
+                        }
                     },
                     onEnded: { dx, vx in
                         let currentOffset = min(maxOffset, max(minOffset, baseOffset + dx))
