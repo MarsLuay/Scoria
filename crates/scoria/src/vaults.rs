@@ -986,7 +986,7 @@ fn validate_vault_name(raw: &str) -> Result<String, &'static str> {
     Ok(name.to_string())
 }
 
-fn rename_vault(id: &str, old_path: &Path, raw_name: &str) -> Result<PathBuf, String> {
+pub(crate) fn rename_vault(id: &str, old_path: &Path, raw_name: &str) -> Result<PathBuf, String> {
     let name = validate_vault_name(raw_name)?;
     let Some(parent) = old_path.parent() else {
         return Err("This vault folder cannot be renamed.".to_string());
@@ -1003,7 +1003,7 @@ fn rename_vault(id: &str, old_path: &Path, raw_name: &str) -> Result<PathBuf, St
     Ok(moved)
 }
 
-fn move_vault(id: &str, old_path: &Path, dest_parent: &Path) -> Result<PathBuf, String> {
+pub(crate) fn move_vault(id: &str, old_path: &Path, dest_parent: &Path) -> Result<PathBuf, String> {
     if !dest_parent.is_dir() {
         return Err("The chosen destination is not a folder.".to_string());
     }
