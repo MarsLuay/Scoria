@@ -33,6 +33,9 @@ Untitled [0-9]*.base
 **/xcuserdata/
 **/DerivedData/
 
+# Standalone mobile sideload CLI build cache.
+/tools/scoria-sideload/target/
+
 # Android Gradle and generated Rust JNI build artifacts.
 /mobile/android/.gradle/
 /mobile/android/.cxx/

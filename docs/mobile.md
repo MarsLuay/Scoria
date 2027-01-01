@@ -39,6 +39,25 @@ Incremental mobile support (tracked in [issue #60](https://github.com/RAGTUX-COM
    cd mobile/android
    gradle testDebugUnitTest assembleDebug
    ```
+   (On Windows PowerShell without Bash, run `./mobile/android/scripts/build-rust-jni.ps1` first.)
+
+## Dedicated Cross-Platform Sideloader (Windows, macOS, Linux)
+
+Scoria includes dedicated installers ([`mobile/scripts/sideload.sh`](../mobile/scripts/sideload.sh) for macOS/Linux/Git Bash and [`mobile/scripts/sideload.ps1`](../mobile/scripts/sideload.ps1) for Windows PowerShell / `pwsh`) backed by [`tools/scoria-sideload`](../tools/scoria-sideload):
+
+- **macOS / Linux / Git Bash:**
+  ```bash
+  ./mobile/scripts/sideload.sh --platform ios
+  ./mobile/scripts/sideload.sh --platform android
+  ./mobile/scripts/sideload.sh --platform both
+  ```
+- **Windows PowerShell:**
+  ```powershell
+  .\mobile\scripts\sideload.ps1 -Platform android
+  .\mobile\scripts\sideload.ps1 -Platform ios -Ipa C:\path\to\ScoriaMobile.ipa
+  ```
+
+On macOS, `--platform ios` builds `target/ScoriaMobile.ipa` from `mobile/ios/` and installs either via `xcrun devicectl` (when `--team <TEAM_ID>` or `--method devicectl` provides a provisioned profile) or via `tools/scoria-sideload` (`isideload` + `idevice` + Anisette v3). On Windows and Linux, iOS sideloading signs and installs any prebuilt `.ipa` via `--ipa` (or `target/ScoriaMobile.ipa`) over `usbmuxd` (iTunes / Apple Devices on Windows, `usbmuxd` on Linux), storing Apple ID credentials in the OS credential store unless `--no-save-credentials` or `--no-keyring` is passed. On all three desktop OSes, `--platform android` compiles the Rust JNI `.so` libraries, builds the APK via Gradle, and installs onto the attached `adb` device.
 
 ## Incremental PR Roadmap
 
