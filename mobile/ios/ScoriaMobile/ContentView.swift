@@ -775,7 +775,7 @@ private struct VaultWorkspaceShell: View {
                             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                             withAnimation(.spring(response: 0.24, dampingFraction: 0.90)) {
                                 pullDownTranslation = 0
-                                store.openCommandPalette()
+                                store.triggerPullDownCommand()
                             }
                         } else if !didTriggerPullDown {
                             pullDownTranslation = clamped
@@ -785,7 +785,7 @@ private struct VaultWorkspaceShell: View {
                         if !didTriggerPullDown && (dy >= 46 || (dy >= 24 && vy >= 350)) {
                             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                             withAnimation(.spring(response: 0.24, dampingFraction: 0.90)) {
-                                store.openCommandPalette()
+                                store.triggerPullDownCommand()
                             }
                         }
                         didTriggerPullDown = false

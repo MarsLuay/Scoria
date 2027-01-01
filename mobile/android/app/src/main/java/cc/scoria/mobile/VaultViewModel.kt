@@ -37,6 +37,19 @@ enum class AppLanguage(val code: String, val displayName: String) {
     }
 }
 
+enum class AppDateFormat(val code: String, val displayName: String) {
+    LOCALE_DEFAULT("default", "Default (based on locale)"),
+    ISO("YYYY-MM-DD", "YYYY-MM-DD"),
+    MDY("MMM D, YYYY", "MMM D, YYYY"),
+    DMY("DD/MM/YYYY", "DD/MM/YYYY"),
+    US_NUMERIC("MM/DD/YYYY", "MM/DD/YYYY");
+
+    companion object {
+        fun fromCode(code: String?): AppDateFormat =
+            entries.firstOrNull { it.code == code } ?: LOCALE_DEFAULT
+    }
+}
+
 enum class VaultLocationSource {
     ON_THIS_DEVICE,
     GITHUB_REPO,
@@ -135,6 +148,14 @@ data class VaultUiState(
     val showingNewNoteDialog: Boolean = false,
     val showingSettings: Boolean = false,
     val selectedLanguage: AppLanguage = AppLanguage.EN,
+    val dateFormat: AppDateFormat = AppDateFormat.LOCALE_DEFAULT,
+    val use24HourTime: Boolean = false,
+    val notifySlowStartup: Boolean = false,
+    val nativeInterface: Boolean = true,
+    val fullScreenMode: Boolean = true,
+    val showEditingModeInStatusBar: Boolean = true,
+    val pullDownCommandId: String = "command-palette:open",
+    val pullDownCommandName: String = "Command palette: Open command palette",
     val settings: MobileSettings? = null,
     val themeCss: String = "",
     val selectedFile: FileEntry? = null,
@@ -180,6 +201,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         VaultUiState(
             recentVaultName = resolveInitialRecentVaultName(),
             selectedLanguage = AppLanguage.fromCode(prefs.getString(KEY_APP_LANGUAGE, null)),
+            dateFormat = AppDateFormat.fromCode(prefs.getString(KEY_DATE_FORMAT, null)),
+            use24HourTime = prefs.getBoolean(KEY_USE_24H_TIME, false),
+            notifySlowStartup = prefs.getBoolean(KEY_NOTIFY_SLOW_STARTUP, false),
+            nativeInterface = prefs.getBoolean(KEY_NATIVE_INTERFACE, true),
+            fullScreenMode = prefs.getBoolean(KEY_FULL_SCREEN_MODE, true),
+            showEditingModeInStatusBar = prefs.getBoolean(KEY_SHOW_EDITING_STATUS_BAR, true),
+            pullDownCommandId = prefs.getString(KEY_PULL_DOWN_CMD_ID, null) ?: "command-palette:open",
+            pullDownCommandName = prefs.getString(KEY_PULL_DOWN_CMD_NAME, null) ?: "Command palette: Open command palette",
         )
     )
     val uiState: StateFlow<VaultUiState> = _uiState.asStateFlow()
@@ -230,6 +259,59 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun setLanguage(language: AppLanguage) {
         prefs.edit().putString(KEY_APP_LANGUAGE, language.code).apply()
         _uiState.update { it.copy(selectedLanguage = language) }
+    }
+
+    fun setDateFormat(format: AppDateFormat) {
+        prefs.edit().putString(KEY_DATE_FORMAT, format.code).apply()
+        _uiState.update { it.copy(dateFormat = format) }
+    }
+
+    fun setUse24HourTime(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_USE_24H_TIME, enabled).apply()
+        _uiState.update { it.copy(use24HourTime = enabled) }
+    }
+
+    fun setNotifySlowStartup(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NOTIFY_SLOW_STARTUP, enabled).apply()
+        _uiState.update { it.copy(notifySlowStartup = enabled) }
+    }
+
+    fun setNativeInterface(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NATIVE_INTERFACE, enabled).apply()
+        _uiState.update { it.copy(nativeInterface = enabled) }
+    }
+
+    fun setFullScreenMode(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_FULL_SCREEN_MODE, enabled).apply()
+        _uiState.update { it.copy(fullScreenMode = enabled) }
+    }
+
+    fun setShowEditingModeInStatusBar(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_EDITING_STATUS_BAR, enabled).apply()
+        _uiState.update { it.copy(showEditingModeInStatusBar = enabled) }
+    }
+
+    fun setPullDownCommand(id: String, name: String) {
+        prefs.edit()
+            .putString(KEY_PULL_DOWN_CMD_ID, id)
+            .putString(KEY_PULL_DOWN_CMD_NAME, name)
+            .apply()
+        _uiState.update { it.copy(pullDownCommandId = id, pullDownCommandName = name) }
+    }
+
+    fun triggerPullDownCommand(onOpenSearchDrawer: () -> Unit) {
+        val state = _uiState.value
+        val cmd = state.commandItems.firstOrNull { it.id == state.pullDownCommandId }
+            ?: CommandItem(
+                id = state.pullDownCommandId,
+                name = state.pullDownCommandName,
+                icon = null,
+                hotkey = null,
+                pinned = false,
+                executableOnMobile = true,
+                score = 0.0,
+            )
+        executeCommand(cmd, onOpenSearchDrawer)
     }
 
     fun createInAppVault(rawName: String) {
@@ -1641,6 +1723,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         const val KEY_RECENT_LOCAL_PATH = "recent_local_path"
         const val KEY_RECENT_NAME = "recent_vault_name"
         const val KEY_APP_LANGUAGE = "app_language"
+        const val KEY_DATE_FORMAT = "date_format"
+        const val KEY_USE_24H_TIME = "use_24h_time"
+        const val KEY_NOTIFY_SLOW_STARTUP = "notify_slow_startup"
+        const val KEY_NATIVE_INTERFACE = "native_interface"
+        const val KEY_FULL_SCREEN_MODE = "full_screen_mode"
+        const val KEY_SHOW_EDITING_STATUS_BAR = "show_editing_mode_status_bar"
+        const val KEY_PULL_DOWN_CMD_ID = "pull_down_command_id"
+        const val KEY_PULL_DOWN_CMD_NAME = "pull_down_command_name"
 
         fun findMostRecentInAppVault(vaultsRoot: File): File? {
             if (!vaultsRoot.isDirectory) return null

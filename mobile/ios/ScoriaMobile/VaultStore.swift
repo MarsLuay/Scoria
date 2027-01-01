@@ -33,6 +33,26 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     }
 }
 
+enum AppDateFormat: String, CaseIterable, Identifiable {
+    case localeDefault = "default"
+    case iso = "YYYY-MM-DD"
+    case mdy = "MMM D, YYYY"
+    case dmy = "DD/MM/YYYY"
+    case usNumeric = "MM/DD/YYYY"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .localeDefault: return "Default (based on locale)"
+        case .iso: return "YYYY-MM-DD"
+        case .mdy: return "MMM D, YYYY"
+        case .dmy: return "DD/MM/YYYY"
+        case .usNumeric: return "MM/DD/YYYY"
+        }
+    }
+}
+
 enum VaultLocationSource: String, CaseIterable, Identifiable {
     case onThisDevice
     case githubRepo
@@ -524,6 +544,14 @@ final class VaultStore: ObservableObject {
     @Published var pendingShareFile: FileEntry?
     @Published var showingSettings = false
     @Published var selectedLanguage: AppLanguage
+    @Published var dateFormat: AppDateFormat
+    @Published var use24HourTime: Bool
+    @Published var notifySlowStartup: Bool
+    @Published var nativeInterface: Bool
+    @Published var fullScreenMode: Bool
+    @Published var showEditingModeInStatusBar: Bool
+    @Published var pullDownCommandId: String
+    @Published var pullDownCommandName: String
     @Published private(set) var settings: MobileSettings?
     @Published private(set) var themeCss = ""
 
@@ -538,6 +566,14 @@ final class VaultStore: ObservableObject {
         static let vaultName = "scoria.mobile.lastVaultName"
         static let inAppVaultName = "scoria.mobile.lastInAppVaultName"
         static let appLanguage = "scoria.mobile.appLanguage"
+        static let dateFormat = "scoria.mobile.dateFormat"
+        static let use24HourTime = "scoria.mobile.use24HourTime"
+        static let notifySlowStartup = "scoria.mobile.notifySlowStartup"
+        static let nativeInterface = "scoria.mobile.nativeInterface"
+        static let fullScreenMode = "scoria.mobile.fullScreenMode"
+        static let showEditingModeInStatusBar = "scoria.mobile.showEditingModeInStatusBar"
+        static let pullDownCommandId = "scoria.mobile.pullDownCommandId"
+        static let pullDownCommandName = "scoria.mobile.pullDownCommandName"
     }
 
     private let defaults: UserDefaults
@@ -552,6 +588,15 @@ final class VaultStore: ObservableObject {
         self.inAppVaultsRoot = inAppVaultsRoot
         let savedLanguage = defaults.string(forKey: DefaultsKey.appLanguage).flatMap(AppLanguage.init(rawValue:))
         self.selectedLanguage = savedLanguage ?? .en
+        let savedDateFormat = defaults.string(forKey: DefaultsKey.dateFormat).flatMap(AppDateFormat.init(rawValue:))
+        self.dateFormat = savedDateFormat ?? .localeDefault
+        self.use24HourTime = defaults.bool(forKey: DefaultsKey.use24HourTime)
+        self.notifySlowStartup = defaults.bool(forKey: DefaultsKey.notifySlowStartup)
+        self.nativeInterface = defaults.object(forKey: DefaultsKey.nativeInterface) as? Bool ?? true
+        self.fullScreenMode = defaults.object(forKey: DefaultsKey.fullScreenMode) as? Bool ?? true
+        self.showEditingModeInStatusBar = defaults.object(forKey: DefaultsKey.showEditingModeInStatusBar) as? Bool ?? true
+        self.pullDownCommandId = defaults.string(forKey: DefaultsKey.pullDownCommandId) ?? "command-palette:open"
+        self.pullDownCommandName = defaults.string(forKey: DefaultsKey.pullDownCommandName) ?? "Command palette: Open command palette"
 
         if defaults.data(forKey: DefaultsKey.bookmarkData) != nil ||
             defaults.string(forKey: DefaultsKey.inAppVaultName) != nil {
@@ -569,6 +614,57 @@ final class VaultStore: ObservableObject {
     func setLanguage(_ language: AppLanguage) {
         selectedLanguage = language
         defaults.set(language.rawValue, forKey: DefaultsKey.appLanguage)
+    }
+
+    func setDateFormat(_ format: AppDateFormat) {
+        dateFormat = format
+        defaults.set(format.rawValue, forKey: DefaultsKey.dateFormat)
+    }
+
+    func setUse24HourTime(_ enabled: Bool) {
+        use24HourTime = enabled
+        defaults.set(enabled, forKey: DefaultsKey.use24HourTime)
+    }
+
+    func setNotifySlowStartup(_ enabled: Bool) {
+        notifySlowStartup = enabled
+        defaults.set(enabled, forKey: DefaultsKey.notifySlowStartup)
+    }
+
+    func setNativeInterface(_ enabled: Bool) {
+        nativeInterface = enabled
+        defaults.set(enabled, forKey: DefaultsKey.nativeInterface)
+    }
+
+    func setFullScreenMode(_ enabled: Bool) {
+        fullScreenMode = enabled
+        defaults.set(enabled, forKey: DefaultsKey.fullScreenMode)
+    }
+
+    func setShowEditingModeInStatusBar(_ enabled: Bool) {
+        showEditingModeInStatusBar = enabled
+        defaults.set(enabled, forKey: DefaultsKey.showEditingModeInStatusBar)
+    }
+
+    func setPullDownCommand(id: String, name: String) {
+        pullDownCommandId = id
+        pullDownCommandName = name
+        defaults.set(id, forKey: DefaultsKey.pullDownCommandId)
+        defaults.set(name, forKey: DefaultsKey.pullDownCommandName)
+    }
+
+    func triggerPullDownCommand() {
+        let cmd = commandItems.first(where: { $0.id == pullDownCommandId })
+            ?? CommandItem(
+                id: pullDownCommandId,
+                name: pullDownCommandName,
+                icon: nil,
+                hotkey: nil,
+                pinned: false,
+                executableOnMobile: true,
+                score: 0
+            )
+        executeCommand(cmd)
     }
 
     static func sanitizeVaultName(_ rawName: String) -> String? {

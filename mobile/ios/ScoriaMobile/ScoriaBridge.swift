@@ -254,22 +254,56 @@ struct VaultTagEntry: Codable, Equatable, Identifiable {
     var id: String { name.lowercased() }
 }
 
+struct CorePluginItem: Codable, Equatable, Identifiable {
+    let id: String
+    let name: String
+    let description: String
+    var enabled: Bool
+}
+
 struct MobileSettings: Codable, Equatable {
     var theme: String
     var cssTheme: String?
     let availableThemes: [String]
     var accentColor: String?
     var baseFontSize: Int
+    var baseFontSizeAction: Bool
+    var interfaceFontFamily: String?
+    var textFontFamily: String?
+    var monospaceFontFamily: String?
     var enabledCssSnippets: [String]
     let availableSnippets: [String]
     var readableLineLength: Bool
     var strictLineBreaks: Bool
     var showInlineTitle: Bool
     var propertiesInDocument: String
+    var foldHeading: Bool
+    var foldIndent: Bool
+    var showLineNumber: Bool
+    var showIndentGuide: Bool
+    var rightToLeft: Bool
+    var spellcheck: Bool
+    var autoPairBrackets: Bool
+    var autoPairMarkdown: Bool
+    var autoConvertHtml: Bool
+    var vimMode: Bool
     var useTab: Bool
     var tabSize: Int
     var smartIndentList: Bool
     var defaultViewMode: String
+    var focusNewTab: Bool
+    var newFileLocation: String
+    var newFileFolderPath: String?
+    var attachmentFolderPath: String?
+    var newLinkFormat: String
+    var alwaysUpdateLinks: Bool
+    var useMarkdownLinks: Bool
+    var showUnsupportedFiles: Bool
+    var promptDelete: Bool
+    var trashOption: String
+    var userIgnoreFilters: [String]
+    var corePlugins: [CorePluginItem]
+    var pinnedCommands: [String]
 
     enum CodingKeys: String, CodingKey {
         case theme
@@ -277,16 +311,43 @@ struct MobileSettings: Codable, Equatable {
         case availableThemes = "available_themes"
         case accentColor = "accent_color"
         case baseFontSize = "base_font_size"
+        case baseFontSizeAction = "base_font_size_action"
+        case interfaceFontFamily = "interface_font_family"
+        case textFontFamily = "text_font_family"
+        case monospaceFontFamily = "monospace_font_family"
         case enabledCssSnippets = "enabled_css_snippets"
         case availableSnippets = "available_snippets"
         case readableLineLength = "readable_line_length"
         case strictLineBreaks = "strict_line_breaks"
         case showInlineTitle = "show_inline_title"
         case propertiesInDocument = "properties_in_document"
+        case foldHeading = "fold_heading"
+        case foldIndent = "fold_indent"
+        case showLineNumber = "show_line_number"
+        case showIndentGuide = "show_indent_guide"
+        case rightToLeft = "right_to_left"
+        case spellcheck
+        case autoPairBrackets = "auto_pair_brackets"
+        case autoPairMarkdown = "auto_pair_markdown"
+        case autoConvertHtml = "auto_convert_html"
+        case vimMode = "vim_mode"
         case useTab = "use_tab"
         case tabSize = "tab_size"
         case smartIndentList = "smart_indent_list"
         case defaultViewMode = "default_view_mode"
+        case focusNewTab = "focus_new_tab"
+        case newFileLocation = "new_file_location"
+        case newFileFolderPath = "new_file_folder_path"
+        case attachmentFolderPath = "attachment_folder_path"
+        case newLinkFormat = "new_link_format"
+        case alwaysUpdateLinks = "always_update_links"
+        case useMarkdownLinks = "use_markdown_links"
+        case showUnsupportedFiles = "show_unsupported_files"
+        case promptDelete = "prompt_delete"
+        case trashOption = "trash_option"
+        case userIgnoreFilters = "user_ignore_filters"
+        case corePlugins = "core_plugins"
+        case pinnedCommands = "pinned_commands"
     }
 }
 
@@ -295,30 +356,84 @@ struct SettingsPatch: Encodable {
     var cssTheme: String?
     var accentColor: String?
     var baseFontSize: Int?
+    var baseFontSizeAction: Bool?
+    var interfaceFontFamily: String?
+    var textFontFamily: String?
+    var monospaceFontFamily: String?
     var enabledCssSnippets: [String]?
     var readableLineLength: Bool?
     var strictLineBreaks: Bool?
     var showInlineTitle: Bool?
     var propertiesInDocument: String?
+    var foldHeading: Bool?
+    var foldIndent: Bool?
+    var showLineNumber: Bool?
+    var showIndentGuide: Bool?
+    var rightToLeft: Bool?
+    var spellcheck: Bool?
+    var autoPairBrackets: Bool?
+    var autoPairMarkdown: Bool?
+    var autoConvertHtml: Bool?
+    var vimMode: Bool?
     var useTab: Bool?
     var tabSize: Int?
     var smartIndentList: Bool?
     var defaultViewMode: String?
+    var focusNewTab: Bool?
+    var newFileLocation: String?
+    var newFileFolderPath: String?
+    var attachmentFolderPath: String?
+    var newLinkFormat: String?
+    var alwaysUpdateLinks: Bool?
+    var useMarkdownLinks: Bool?
+    var showUnsupportedFiles: Bool?
+    var promptDelete: Bool?
+    var trashOption: String?
+    var userIgnoreFilters: [String]?
+    var corePlugins: [String: Bool]?
+    var pinnedCommands: [String]?
 
     enum CodingKeys: String, CodingKey {
         case theme
         case cssTheme = "css_theme"
         case accentColor = "accent_color"
         case baseFontSize = "base_font_size"
+        case baseFontSizeAction = "base_font_size_action"
+        case interfaceFontFamily = "interface_font_family"
+        case textFontFamily = "text_font_family"
+        case monospaceFontFamily = "monospace_font_family"
         case enabledCssSnippets = "enabled_css_snippets"
         case readableLineLength = "readable_line_length"
         case strictLineBreaks = "strict_line_breaks"
         case showInlineTitle = "show_inline_title"
         case propertiesInDocument = "properties_in_document"
+        case foldHeading = "fold_heading"
+        case foldIndent = "fold_indent"
+        case showLineNumber = "show_line_number"
+        case showIndentGuide = "show_indent_guide"
+        case rightToLeft = "right_to_left"
+        case spellcheck
+        case autoPairBrackets = "auto_pair_brackets"
+        case autoPairMarkdown = "auto_pair_markdown"
+        case autoConvertHtml = "auto_convert_html"
+        case vimMode = "vim_mode"
         case useTab = "use_tab"
         case tabSize = "tab_size"
         case smartIndentList = "smart_indent_list"
         case defaultViewMode = "default_view_mode"
+        case focusNewTab = "focus_new_tab"
+        case newFileLocation = "new_file_location"
+        case newFileFolderPath = "new_file_folder_path"
+        case attachmentFolderPath = "attachment_folder_path"
+        case newLinkFormat = "new_link_format"
+        case alwaysUpdateLinks = "always_update_links"
+        case useMarkdownLinks = "use_markdown_links"
+        case showUnsupportedFiles = "show_unsupported_files"
+        case promptDelete = "prompt_delete"
+        case trashOption = "trash_option"
+        case userIgnoreFilters = "user_ignore_filters"
+        case corePlugins = "core_plugins"
+        case pinnedCommands = "pinned_commands"
     }
 }
 

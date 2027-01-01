@@ -1305,8 +1305,11 @@ mod tests {
                   "css_theme": "Sienna",
                   "accent_color": "#ca2b27",
                   "base_font_size": 18,
+                  "interface_font_family": "Inter, Sans",
                   "enabled_css_snippets": ["compact"],
-                  "show_inline_title": false
+                  "show_inline_title": false,
+                  "new_link_format": "relative",
+                  "core_plugins": {"audio-recorder": true}
                 }"##,
             )
             .unwrap();
@@ -1314,6 +1317,11 @@ mod tests {
         assert_eq!(updated.accent_color.as_deref(), Some("#ca2b27"));
         assert_eq!(updated.base_font_size, 18);
         assert!(!updated.show_inline_title);
+        assert_eq!(updated.new_link_format, "relative");
+        assert!(updated
+            .core_plugins
+            .iter()
+            .any(|p| p.id == "audio-recorder" && p.enabled));
 
         let raw_appearance =
             std::fs::read_to_string(dir.path().join(".obsidian/appearance.json")).unwrap();
@@ -1325,6 +1333,7 @@ mod tests {
         assert!(css.contains("margin-top: 0.5em"));
         assert!(css.contains("--interactive-accent: #ca2b27;"));
         assert!(css.contains("--font-text-size: 18px;"));
+        assert!(css.contains("--font-interface-override: Inter, Sans;"));
     }
 
     #[test]

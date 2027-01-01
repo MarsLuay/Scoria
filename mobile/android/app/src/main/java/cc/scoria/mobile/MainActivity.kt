@@ -103,6 +103,14 @@ class MainActivity : ComponentActivity() {
                     onToggleAutoRevealActiveFile = { viewModel.toggleAutoRevealActiveFile() },
                     onShowSettings = { viewModel.setSettingsVisible(it) },
                     onPatchSettings = { viewModel.applySettingsPatch(it) },
+                    onSelectDateFormat = { viewModel.setDateFormat(it) },
+                    onSetUse24HourTime = { viewModel.setUse24HourTime(it) },
+                    onSetNotifySlowStartup = { viewModel.setNotifySlowStartup(it) },
+                    onSetNativeInterface = { viewModel.setNativeInterface(it) },
+                    onSetFullScreenMode = { viewModel.setFullScreenMode(it) },
+                    onSetShowEditingModeInStatusBar = { viewModel.setShowEditingModeInStatusBar(it) },
+                    onSelectPullDownCommand = { id, name -> viewModel.setPullDownCommand(id, name) },
+                    onTriggerPullDownCommand = { openDrawer -> viewModel.triggerPullDownCommand(openDrawer) },
                 )
             }
         }

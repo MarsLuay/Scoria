@@ -142,6 +142,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import cc.scoria.mobile.AppDateFormat
 import cc.scoria.mobile.AppLanguage
 import cc.scoria.mobile.CommandItem
 import cc.scoria.mobile.DrawerTab
@@ -229,6 +230,14 @@ fun ScoriaAppScreen(
     onToggleAutoRevealActiveFile: () -> Unit,
     onShowSettings: (Boolean) -> Unit,
     onPatchSettings: (SettingsPatch) -> Unit,
+    onSelectDateFormat: (AppDateFormat) -> Unit = {},
+    onSetUse24HourTime: (Boolean) -> Unit = {},
+    onSetNotifySlowStartup: (Boolean) -> Unit = {},
+    onSetNativeInterface: (Boolean) -> Unit = {},
+    onSetFullScreenMode: (Boolean) -> Unit = {},
+    onSetShowEditingModeInStatusBar: (Boolean) -> Unit = {},
+    onSelectPullDownCommand: (String, String) -> Unit = { _, _ -> },
+    onTriggerPullDownCommand: (() -> Unit) -> Unit = {},
 ) {
     val info = state.sessionInfo
     if (info == null) {
@@ -305,6 +314,15 @@ fun ScoriaAppScreen(
             onToggleAutoRevealActiveFile = onToggleAutoRevealActiveFile,
             onShowSettings = onShowSettings,
             onPatchSettings = onPatchSettings,
+            onSelectLanguage = onSelectLanguage,
+            onSelectDateFormat = onSelectDateFormat,
+            onSetUse24HourTime = onSetUse24HourTime,
+            onSetNotifySlowStartup = onSetNotifySlowStartup,
+            onSetNativeInterface = onSetNativeInterface,
+            onSetFullScreenMode = onSetFullScreenMode,
+            onSetShowEditingModeInStatusBar = onSetShowEditingModeInStatusBar,
+            onSelectPullDownCommand = onSelectPullDownCommand,
+            onTriggerPullDownCommand = onTriggerPullDownCommand,
         )
     }
 
@@ -742,6 +760,15 @@ private fun VaultWorkspaceShell(
     onToggleAutoRevealActiveFile: () -> Unit,
     onShowSettings: (Boolean) -> Unit,
     onPatchSettings: (SettingsPatch) -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
+    onSelectDateFormat: (AppDateFormat) -> Unit = {},
+    onSetUse24HourTime: (Boolean) -> Unit = {},
+    onSetNotifySlowStartup: (Boolean) -> Unit = {},
+    onSetNativeInterface: (Boolean) -> Unit = {},
+    onSetFullScreenMode: (Boolean) -> Unit = {},
+    onSetShowEditingModeInStatusBar: (Boolean) -> Unit = {},
+    onSelectPullDownCommand: (String, String) -> Unit = { _, _ -> },
+    onTriggerPullDownCommand: (() -> Unit) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -893,7 +920,7 @@ private fun VaultWorkspaceShell(
                                 if (!didTriggerPullDown && clamped >= pullTriggerPx) {
                                     didTriggerPullDown = true
                                     pullDownOffsetPx = 0f
-                                    onOpenCommandPalette()
+                                    onTriggerPullDownCommand { openLeftSidebar() }
                                 } else if (!didTriggerPullDown) {
                                     pullDownOffsetPx = clamped
                                 }
@@ -920,7 +947,7 @@ private fun VaultWorkspaceShell(
                         } else if (verticalPullLocked) {
                             val vy = velocityTracker.calculateVelocity().y
                             if (!didTriggerPullDown && (pullDownOffsetPx >= pullReleasePx || (pullDownOffsetPx >= pullFlingMinPx && vy >= 350f))) {
-                                onOpenCommandPalette()
+                                onTriggerPullDownCommand { openLeftSidebar() }
                             }
                             didTriggerPullDown = false
                             pullDownOffsetPx = 0f
@@ -1435,6 +1462,23 @@ private fun VaultWorkspaceShell(
             SettingsBottomSheet(
                 settings = state.settings,
                 info = info,
+                selectedLanguage = state.selectedLanguage,
+                dateFormat = state.dateFormat,
+                use24HourTime = state.use24HourTime,
+                notifySlowStartup = state.notifySlowStartup,
+                nativeInterface = state.nativeInterface,
+                fullScreenMode = state.fullScreenMode,
+                showEditingModeInStatusBar = state.showEditingModeInStatusBar,
+                pullDownCommandId = state.pullDownCommandId,
+                pullDownCommandName = state.pullDownCommandName,
+                onSelectLanguage = onSelectLanguage,
+                onSelectDateFormat = onSelectDateFormat,
+                onSetUse24HourTime = onSetUse24HourTime,
+                onSetNotifySlowStartup = onSetNotifySlowStartup,
+                onSetNativeInterface = onSetNativeInterface,
+                onSetFullScreenMode = onSetFullScreenMode,
+                onSetShowEditingModeInStatusBar = onSetShowEditingModeInStatusBar,
+                onSelectPullDownCommand = onSelectPullDownCommand,
                 onPatch = onPatchSettings,
                 onDismiss = { onShowSettings(false) },
             )
