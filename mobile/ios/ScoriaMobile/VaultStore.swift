@@ -162,6 +162,38 @@ private actor VaultSessionWorker {
         session?.resolveLink(linktext, from: sourcePath)
     }
 
+    func openEditor(at path: String) throws -> EditorState {
+        guard let session else {
+            throw ScoriaBridgeError.ffiError("No vault is currently open.")
+        }
+        return try session.openEditor(at: path)
+    }
+
+    func syncEditor(text: String, selStart: Int, selEnd: Int) throws -> EditorState {
+        guard let session else {
+            throw ScoriaBridgeError.ffiError("No vault is currently open.")
+        }
+        return try session.syncEditor(text: text, selStartUtf16: selStart, selEndUtf16: selEnd)
+    }
+
+    func editorAction(_ action: String, selStart: Int, selEnd: Int) throws -> EditorState {
+        guard let session else {
+            throw ScoriaBridgeError.ffiError("No vault is currently open.")
+        }
+        return try session.editorAction(action, selStartUtf16: selStart, selEndUtf16: selEnd)
+    }
+
+    func saveEditor() throws -> NoteView {
+        guard let session else {
+            throw ScoriaBridgeError.ffiError("No vault is currently open.")
+        }
+        return try session.saveEditor()
+    }
+
+    func closeEditor() {
+        session?.closeEditor()
+    }
+
     func close() {
         session = nil
     }
@@ -179,7 +211,7 @@ private actor VaultSessionWorker {
 }
 
 /// Manages the active `ScoriaVaultSession`, security-scoped bookmarks,
-/// tab/navigation state, and Markdown reading view payload.
+/// tab/navigation state, Markdown reading view, and `scoria-text` editor.
 @MainActor
 final class VaultStore: ObservableObject {
     @Published private(set) var sessionInfo: VaultInfo?
@@ -188,6 +220,11 @@ final class VaultStore: ObservableObject {
     @Published private(set) var tabs: [NoteTab] = []
     @Published private(set) var activeTabID: UUID?
     @Published private(set) var activeNote: NoteView?
+    @Published private(set) var isEditing = false
+    @Published private(set) var editorState: EditorState?
+    @Published private(set) var editorSelectionStartUTF16 = 0
+    @Published private(set) var editorSelectionEndUTF16 = 0
+    @Published private(set) var editorProgrammaticVersion = 0
     @Published private(set) var recentVaultName: String?
     @Published private(set) var isLoading = false
     @Published var errorMessage: String?
@@ -199,6 +236,7 @@ final class VaultStore: ObservableObject {
     private let worker = VaultSessionWorker()
     private(set) var activeURL: URL?
     private var didStartSecurityScope = false
+    private var latestSyncToken = 0
 
     private enum DefaultsKey {
         static let bookmarkData = "scoria.mobile.lastVaultBookmark"
@@ -279,6 +317,8 @@ final class VaultStore: ObservableObject {
         tabs = []
         activeTabID = nil
         activeNote = nil
+        isEditing = false
+        editorState = nil
         searchText = ""
         selectedFile = nil
         pendingHeadingScroll = nil
@@ -286,6 +326,99 @@ final class VaultStore: ObservableObject {
         errorMessage = nil
         Task {
             await worker.close()
+        }
+    }
+
+    func toggleEditMode() {
+        if isEditing {
+            saveAndExitEditMode()
+        } else {
+            enterEditMode()
+        }
+    }
+
+    func enterEditMode() {
+        guard let path = activeNote?.path else { return }
+        errorMessage = nil
+        Task {
+            do {
+                let state = try await worker.openEditor(at: path)
+                self.editorState = state
+                self.editorSelectionStartUTF16 = state.selStartUtf16
+                self.editorSelectionEndUTF16 = state.selEndUtf16
+                self.editorProgrammaticVersion += 1
+                self.isEditing = true
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func saveCurrentEdit() {
+        guard isEditing else { return }
+        errorMessage = nil
+        Task {
+            do {
+                let savedNote = try await worker.saveEditor()
+                self.activeNote = savedNote
+                if var current = self.editorState {
+                    current.dirty = false
+                    self.editorState = current
+                }
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func saveAndExitEditMode() {
+        guard isEditing else { return }
+        errorMessage = nil
+        Task {
+            do {
+                let savedNote = try await worker.saveEditor()
+                await worker.closeEditor()
+                self.activeNote = savedNote
+                self.isEditing = false
+                self.editorState = nil
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func syncEditorInput(text: String, selStart: Int, selEnd: Int) {
+        editorSelectionStartUTF16 = selStart
+        editorSelectionEndUTF16 = selEnd
+        latestSyncToken += 1
+        let token = latestSyncToken
+        Task {
+            do {
+                let synced = try await worker.syncEditor(text: text, selStart: selStart, selEnd: selEnd)
+                if self.latestSyncToken == token {
+                    self.editorState = synced
+                }
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func runEditorAction(_ actionID: String) {
+        guard isEditing else { return }
+        errorMessage = nil
+        let selStart = editorSelectionStartUTF16
+        let selEnd = editorSelectionEndUTF16
+        Task {
+            do {
+                let updated = try await worker.editorAction(actionID, selStart: selStart, selEnd: selEnd)
+                self.editorState = updated
+                self.editorSelectionStartUTF16 = updated.selStartUtf16
+                self.editorSelectionEndUTF16 = updated.selEndUtf16
+                self.editorProgrammaticVersion += 1
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
         }
     }
 
@@ -302,6 +435,12 @@ final class VaultStore: ObservableObject {
         errorMessage = nil
         Task {
             do {
+                if self.isEditing {
+                    _ = try await worker.saveEditor()
+                    await worker.closeEditor()
+                    self.isEditing = false
+                    self.editorState = nil
+                }
                 let note = try await worker.readNote(at: path)
                 if !inNewTab, let activeTabID, let index = tabs.firstIndex(where: { $0.id == activeTabID }) {
                     tabs[index].navigate(to: note.path)
@@ -355,6 +494,8 @@ final class VaultStore: ObservableObject {
         if tabs.isEmpty {
             activeTabID = nil
             activeNote = nil
+            isEditing = false
+            editorState = nil
             return
         }
         if activeTabID == id {
@@ -384,6 +525,12 @@ final class VaultStore: ObservableObject {
     private func loadNoteForActiveTab(_ path: String) {
         Task {
             do {
+                if self.isEditing {
+                    _ = try await worker.saveEditor()
+                    await worker.closeEditor()
+                    self.isEditing = false
+                    self.editorState = nil
+                }
                 let note = try await worker.readNote(at: path)
                 activeNote = note
             } catch {
@@ -406,6 +553,12 @@ final class VaultStore: ObservableObject {
         let path = url.path
         Task {
             do {
+                if self.isEditing {
+                    _ = try? await worker.saveEditor()
+                    await worker.closeEditor()
+                    self.isEditing = false
+                    self.editorState = nil
+                }
                 let (info, listing, tree, initialNote) = try await worker.openVault(at: path)
                 self.sessionInfo = info
                 self.listing = listing

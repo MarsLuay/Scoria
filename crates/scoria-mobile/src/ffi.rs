@@ -339,6 +339,118 @@ pub unsafe extern "C" fn scoria_mobile_quick_switch_json(
     to_json_c_string(&vault.quick_switch(query, max_results))
 }
 
+/// Opens a note into the active `scoria-text` editor buffer and returns JSON (`EditorState`).
+///
+/// # Safety
+/// `vault` must be `NULL` or a live exclusive handle from `scoria_mobile_open`;
+/// `rel_path_utf8` must be `NULL` or a valid NUL-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_editor_open_json(
+    vault: *mut MobileVault,
+    rel_path_utf8: *const c_char,
+) -> *mut c_char {
+    let Some(vault) = vault.as_mut() else {
+        set_last_error("null vault handle");
+        return ptr::null_mut();
+    };
+    let Ok(rel) = read_c_str(rel_path_utf8, "rel_path_utf8") else {
+        return ptr::null_mut();
+    };
+    match vault.open_editor(rel) {
+        Ok(state) => to_json_c_string(&state),
+        Err(err) => {
+            set_last_error(err.to_string());
+            ptr::null_mut()
+        }
+    }
+}
+
+/// Syncs text edits and UTF-16 selection into the active editor and returns JSON (`EditorState`).
+///
+/// # Safety
+/// `vault` must be `NULL` or a live exclusive handle from `scoria_mobile_open`;
+/// `text_utf8` must be `NULL` or a valid NUL-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_editor_sync_json(
+    vault: *mut MobileVault,
+    text_utf8: *const c_char,
+    sel_start_utf16: usize,
+    sel_end_utf16: usize,
+) -> *mut c_char {
+    let Some(vault) = vault.as_mut() else {
+        set_last_error("null vault handle");
+        return ptr::null_mut();
+    };
+    let Ok(text) = read_c_str(text_utf8, "text_utf8") else {
+        return ptr::null_mut();
+    };
+    match vault.sync_editor(text, sel_start_utf16, sel_end_utf16) {
+        Ok(state) => to_json_c_string(&state),
+        Err(err) => {
+            set_last_error(err.to_string());
+            ptr::null_mut()
+        }
+    }
+}
+
+/// Runs a toolbar formatting/undo/redo action on the active editor and returns JSON (`EditorState`).
+///
+/// # Safety
+/// `vault` must be `NULL` or a live exclusive handle from `scoria_mobile_open`;
+/// `action_utf8` must be `NULL` or a valid NUL-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_editor_action_json(
+    vault: *mut MobileVault,
+    action_utf8: *const c_char,
+    sel_start_utf16: usize,
+    sel_end_utf16: usize,
+) -> *mut c_char {
+    let Some(vault) = vault.as_mut() else {
+        set_last_error("null vault handle");
+        return ptr::null_mut();
+    };
+    let Ok(action) = read_c_str(action_utf8, "action_utf8") else {
+        return ptr::null_mut();
+    };
+    match vault.editor_action(action, sel_start_utf16, sel_end_utf16) {
+        Ok(state) => to_json_c_string(&state),
+        Err(err) => {
+            set_last_error(err.to_string());
+            ptr::null_mut()
+        }
+    }
+}
+
+/// Saves the active editor buffer (if dirty) preserving CRLF/BOM and returns JSON (`NoteView`).
+///
+/// # Safety
+/// `vault` must be `NULL` or a live exclusive handle from `scoria_mobile_open`.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_editor_save_json(vault: *mut MobileVault) -> *mut c_char {
+    let Some(vault) = vault.as_mut() else {
+        set_last_error("null vault handle");
+        return ptr::null_mut();
+    };
+    match vault.save_editor() {
+        Ok(note) => to_json_c_string(&note),
+        Err(err) => {
+            set_last_error(err.to_string());
+            ptr::null_mut()
+        }
+    }
+}
+
+/// Closes and discards any active editor session.
+///
+/// # Safety
+/// `vault` must be `NULL` or a live exclusive handle from `scoria_mobile_open`.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_editor_close(vault: *mut MobileVault) {
+    if let Some(vault) = vault.as_mut() {
+        vault.close_editor();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -384,6 +496,24 @@ mod tests {
             assert!(hits_json.contains("Notes/Target.md"));
             scoria_mobile_string_free(hits_ptr);
 
+            let action_c = CString::new("bold").unwrap();
+            let ed_open_ptr = scoria_mobile_editor_open_json(vault, note_c.as_ptr());
+            assert!(!ed_open_ptr.is_null());
+            scoria_mobile_string_free(ed_open_ptr);
+
+            let ed_act_ptr = scoria_mobile_editor_action_json(vault, action_c.as_ptr(), 2, 8);
+            assert!(!ed_act_ptr.is_null());
+            let ed_json = CStr::from_ptr(ed_act_ptr).to_str().unwrap();
+            assert!(ed_json.contains("**Edited**"));
+            scoria_mobile_string_free(ed_act_ptr);
+
+            let ed_save_ptr = scoria_mobile_editor_save_json(vault);
+            assert!(!ed_save_ptr.is_null());
+            let saved_json = CStr::from_ptr(ed_save_ptr).to_str().unwrap();
+            assert!(saved_json.contains("**Edited**"));
+            scoria_mobile_string_free(ed_save_ptr);
+
+            scoria_mobile_editor_close(vault);
             scoria_mobile_free(vault);
         }
     }

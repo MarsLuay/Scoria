@@ -144,6 +144,35 @@ struct NoteView: Codable, Equatable {
     let backlinks: [BacklinkInfo]
 }
 
+/// Snapshot of the `scoria-text` mobile editor buffer.
+struct EditorState: Codable, Equatable {
+    let path: String
+    let text: String
+    let selStartUtf16: Int
+    let selEndUtf16: Int
+    let canUndo: Bool
+    let canRedo: Bool
+    var dirty: Bool
+    let crlf: Bool
+    let bom: Bool
+    let words: Int
+    let chars: Int
+
+    enum CodingKeys: String, CodingKey {
+        case path
+        case text
+        case selStartUtf16 = "sel_start_utf16"
+        case selEndUtf16 = "sel_end_utf16"
+        case canUndo = "can_undo"
+        case canRedo = "can_redo"
+        case dirty
+        case crlf
+        case bom
+        case words
+        case chars
+    }
+}
+
 /// Errors raised by `ScoriaVaultSession` calls into `scoria-mobile`.
 enum ScoriaBridgeError: LocalizedError, Equatable {
     case ffiError(String)
@@ -203,7 +232,7 @@ enum ScoriaBridge {
     }
 }
 
-/// Owns a native `ScoriaMobileVault` handle across vault queries.
+/// Owns a native `ScoriaMobileVault` handle across vault queries and edits.
 final class ScoriaVaultSession {
     private let handle: OpaquePointer
 
@@ -254,5 +283,43 @@ final class ScoriaVaultSession {
                 return String(cString: ptr)
             }
         }
+    }
+
+    func openEditor(at relativePath: String) throws -> EditorState {
+        try relativePath.withCString { cPath in
+            try ScoriaBridge.decodeJSON(
+                scoria_mobile_editor_open_json(handle, cPath),
+                fallbackError: "Unable to open editor for \(relativePath)"
+            )
+        }
+    }
+
+    func syncEditor(text: String, selStartUtf16: Int, selEndUtf16: Int) throws -> EditorState {
+        try text.withCString { cText in
+            try ScoriaBridge.decodeJSON(
+                scoria_mobile_editor_sync_json(handle, cText, selStartUtf16, selEndUtf16),
+                fallbackError: "Unable to sync editor text"
+            )
+        }
+    }
+
+    func editorAction(_ action: String, selStartUtf16: Int, selEndUtf16: Int) throws -> EditorState {
+        try action.withCString { cAction in
+            try ScoriaBridge.decodeJSON(
+                scoria_mobile_editor_action_json(handle, cAction, selStartUtf16, selEndUtf16),
+                fallbackError: "Unable to apply editor action \(action)"
+            )
+        }
+    }
+
+    func saveEditor() throws -> NoteView {
+        try ScoriaBridge.decodeJSON(
+            scoria_mobile_editor_save_json(handle),
+            fallbackError: "Unable to save note"
+        )
+    }
+
+    func closeEditor() {
+        scoria_mobile_editor_close(handle)
     }
 }

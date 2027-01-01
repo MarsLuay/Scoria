@@ -52,6 +52,11 @@ data class VaultUiState(
     val activeTabId: String? = null,
     val activeNote: NoteView? = null,
     val activeRootPath: String? = null,
+    val isEditing: Boolean = false,
+    val editorState: EditorState? = null,
+    val editorSelectionStartUtf16: Int = 0,
+    val editorSelectionEndUtf16: Int = 0,
+    val editorProgrammaticVersion: Int = 0,
     val pendingHeadingScroll: String? = null,
     val recentVaultName: String? = null,
     val isSafSnapshot: Boolean = false,
@@ -88,6 +93,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val sessionMutex = Mutex()
     private var activeSession: ScoriaVaultSession? = null
     private var activeTreeUri: Uri? = null
+    private var latestSyncToken: Long = 0L
 
     private val _uiState = MutableStateFlow(
         VaultUiState(
@@ -139,6 +145,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 activeTabId = null,
                 activeNote = null,
                 activeRootPath = null,
+                isEditing = false,
+                editorState = null,
                 pendingHeadingScroll = null,
                 isSafSnapshot = false,
                 isLoading = false,
@@ -172,6 +180,152 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(pendingHeadingScroll = null) }
     }
 
+    fun toggleEditMode() {
+        if (_uiState.value.isEditing) {
+            saveAndExitEditMode()
+        } else {
+            enterEditMode()
+        }
+    }
+
+    private fun enterEditMode() {
+        val path = _uiState.value.activeNote?.path ?: return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        val session = activeSession ?: error("No vault is currently open.")
+                        session.openEditor(path)
+                    }
+                }
+            }
+            result.onSuccess { editor ->
+                _uiState.update {
+                    it.copy(
+                        isEditing = true,
+                        editorState = editor,
+                        editorSelectionStartUtf16 = editor.selStartUtf16,
+                        editorSelectionEndUtf16 = editor.selEndUtf16,
+                        editorProgrammaticVersion = it.editorProgrammaticVersion + 1,
+                        errorMessage = null,
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Unable to open editor.") }
+            }
+        }
+    }
+
+    fun saveCurrentEdit() {
+        if (!_uiState.value.isEditing) return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        val session = activeSession ?: error("No vault is currently open.")
+                        session.saveEditor()
+                    }
+                }
+            }
+            result.onSuccess { savedNote ->
+                _uiState.update { state ->
+                    state.copy(
+                        activeNote = savedNote,
+                        editorState = state.editorState?.copy(dirty = false),
+                        errorMessage = null,
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Unable to save note.") }
+            }
+        }
+    }
+
+    private fun saveAndExitEditMode() {
+        if (!_uiState.value.isEditing) return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        val session = activeSession ?: error("No vault is currently open.")
+                        val saved = session.saveEditor()
+                        session.closeEditor()
+                        saved
+                    }
+                }
+            }
+            result.onSuccess { savedNote ->
+                _uiState.update {
+                    it.copy(
+                        activeNote = savedNote,
+                        isEditing = false,
+                        editorState = null,
+                        errorMessage = null,
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Unable to save note.") }
+            }
+        }
+    }
+
+    fun syncEditorInput(text: String, selStartUtf16: Int, selEndUtf16: Int) {
+        val token = ++latestSyncToken
+        _uiState.update {
+            it.copy(
+                editorSelectionStartUtf16 = selStartUtf16,
+                editorSelectionEndUtf16 = selEndUtf16,
+            )
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        val session = activeSession ?: error("No vault is currently open.")
+                        session.syncEditor(text, selStartUtf16, selEndUtf16)
+                    }
+                }
+            }
+            result.onSuccess { synced ->
+                if (latestSyncToken == token) {
+                    _uiState.update { it.copy(editorState = synced) }
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Unable to sync editor.") }
+            }
+        }
+    }
+
+    fun runEditorAction(actionId: String) {
+        val state = _uiState.value
+        if (!state.isEditing) return
+        val selStart = state.editorSelectionStartUtf16
+        val selEnd = state.editorSelectionEndUtf16
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        val session = activeSession ?: error("No vault is currently open.")
+                        session.editorAction(actionId, selStart, selEnd)
+                    }
+                }
+            }
+            result.onSuccess { updated ->
+                _uiState.update {
+                    it.copy(
+                        editorState = updated,
+                        editorSelectionStartUtf16 = updated.selStartUtf16,
+                        editorSelectionEndUtf16 = updated.selEndUtf16,
+                        editorProgrammaticVersion = it.editorProgrammaticVersion + 1,
+                        errorMessage = null,
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Editor action failed.") }
+            }
+        }
+    }
+
     fun openFileEntry(entry: FileEntry, inNewTab: Boolean = false) {
         if (entry.kind == "markdown") {
             openNote(entry.path, inNewTab = inNewTab, heading = null)
@@ -186,6 +340,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 sessionMutex.withLock {
                     runCatching {
                         val session = activeSession ?: error("No vault is currently open.")
+                        if (_uiState.value.isEditing) {
+                            session.saveEditor()
+                            session.closeEditor()
+                        }
                         session.readNote(path)
                     }
                 }
@@ -204,6 +362,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         state.copy(
                             tabs = updatedTabs,
                             activeNote = note,
+                            isEditing = false,
+                            editorState = null,
                             pendingHeadingScroll = heading,
                             errorMessage = null,
                         )
@@ -213,6 +373,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                             tabs = state.tabs + tab,
                             activeTabId = tab.id,
                             activeNote = note,
+                            isEditing = false,
+                            editorState = null,
                             pendingHeadingScroll = heading,
                             errorMessage = null,
                         )

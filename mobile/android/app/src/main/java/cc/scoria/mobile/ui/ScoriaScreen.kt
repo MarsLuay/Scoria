@@ -23,12 +23,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.History
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Refresh
@@ -117,6 +120,10 @@ fun ScoriaAppScreen(
     onGoForward: () -> Unit,
     onJumpToHeading: (String) -> Unit,
     onConsumedPendingHeading: () -> Unit,
+    onToggleEditMode: () -> Unit,
+    onSaveEdit: () -> Unit,
+    onSyncEditorInput: (String, Int, Int) -> Unit,
+    onRunEditorAction: (String) -> Unit,
 ) {
     val info = state.sessionInfo
     if (info == null) {
@@ -143,6 +150,10 @@ fun ScoriaAppScreen(
             onGoForward = onGoForward,
             onJumpToHeading = onJumpToHeading,
             onConsumedPendingHeading = onConsumedPendingHeading,
+            onToggleEditMode = onToggleEditMode,
+            onSaveEdit = onSaveEdit,
+            onSyncEditorInput = onSyncEditorInput,
+            onRunEditorAction = onRunEditorAction,
         )
     }
 
@@ -257,6 +268,10 @@ private fun VaultWorkspaceShell(
     onGoForward: () -> Unit,
     onJumpToHeading: (String) -> Unit,
     onConsumedPendingHeading: () -> Unit,
+    onToggleEditMode: () -> Unit,
+    onSaveEdit: () -> Unit,
+    onSyncEditorInput: (String, Int, Int) -> Unit,
+    onRunEditorAction: (String) -> Unit,
 ) {
     val drawerState = rememberDrawerState(
         initialValue = if (state.activeNote == null) DrawerValue.Open else DrawerValue.Closed,
@@ -320,6 +335,24 @@ private fun VaultWorkspaceShell(
                         }
                     },
                     actions = {
+                        if (state.isEditing && state.editorState?.dirty == true) {
+                            IconButton(onClick = onSaveEdit) {
+                                Icon(
+                                    Icons.Outlined.CheckCircle,
+                                    contentDescription = "Save note",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onToggleEditMode,
+                            enabled = state.activeNote != null,
+                        ) {
+                            Icon(
+                                imageVector = if (state.isEditing) Icons.Outlined.MenuBook else Icons.Outlined.Edit,
+                                contentDescription = if (state.isEditing) "Switch to reading view" else "Edit note",
+                            )
+                        }
                         IconButton(
                             onClick = { showInspectorSheet = true },
                             enabled = state.activeNote != null,
@@ -360,7 +393,18 @@ private fun VaultWorkspaceShell(
                 }
 
                 val activeNote = state.activeNote
-                if (activeNote != null) {
+                val editorState = state.editorState
+                if (state.isEditing && editorState != null) {
+                    NoteEditorPane(
+                        state = editorState,
+                        selStartUtf16 = state.editorSelectionStartUtf16,
+                        selEndUtf16 = state.editorSelectionEndUtf16,
+                        programmaticVersion = state.editorProgrammaticVersion,
+                        onTextOrSelectionChange = onSyncEditorInput,
+                        onAction = onRunEditorAction,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else if (activeNote != null) {
                     NoteReaderWebView(
                         note = activeNote,
                         info = info,

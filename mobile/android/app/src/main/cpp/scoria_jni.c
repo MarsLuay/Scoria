@@ -124,3 +124,102 @@ Java_cc_scoria_mobile_ScoriaNative_nativeResolveLink(
     (*env)->ReleaseStringUTFChars(env, linktext, c_link);
     return take_owned_string(env, resolved);
 }
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeEditorOpenJson(
+    JNIEnv *env,
+    jclass clazz,
+    jlong handle,
+    jstring rel_path
+) {
+    (void)clazz;
+    if (handle == 0 || rel_path == NULL) {
+        return NULL;
+    }
+    const char *c_rel = (*env)->GetStringUTFChars(env, rel_path, NULL);
+    if (c_rel == NULL) {
+        return NULL;
+    }
+    char *json = scoria_mobile_editor_open_json((ScoriaMobileVault *)(intptr_t)handle, c_rel);
+    (*env)->ReleaseStringUTFChars(env, rel_path, c_rel);
+    return take_owned_string(env, json);
+}
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeEditorSyncJson(
+    JNIEnv *env,
+    jclass clazz,
+    jlong handle,
+    jstring text,
+    jint sel_start_utf16,
+    jint sel_end_utf16
+) {
+    (void)clazz;
+    if (handle == 0 || text == NULL) {
+        return NULL;
+    }
+    const char *c_text = (*env)->GetStringUTFChars(env, text, NULL);
+    if (c_text == NULL) {
+        return NULL;
+    }
+    size_t start = sel_start_utf16 > 0 ? (size_t)sel_start_utf16 : 0;
+    size_t end = sel_end_utf16 > 0 ? (size_t)sel_end_utf16 : 0;
+    char *json = scoria_mobile_editor_sync_json(
+        (ScoriaMobileVault *)(intptr_t)handle,
+        c_text,
+        start,
+        end
+    );
+    (*env)->ReleaseStringUTFChars(env, text, c_text);
+    return take_owned_string(env, json);
+}
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeEditorActionJson(
+    JNIEnv *env,
+    jclass clazz,
+    jlong handle,
+    jstring action,
+    jint sel_start_utf16,
+    jint sel_end_utf16
+) {
+    (void)clazz;
+    if (handle == 0 || action == NULL) {
+        return NULL;
+    }
+    const char *c_action = (*env)->GetStringUTFChars(env, action, NULL);
+    if (c_action == NULL) {
+        return NULL;
+    }
+    size_t start = sel_start_utf16 > 0 ? (size_t)sel_start_utf16 : 0;
+    size_t end = sel_end_utf16 > 0 ? (size_t)sel_end_utf16 : 0;
+    char *json = scoria_mobile_editor_action_json(
+        (ScoriaMobileVault *)(intptr_t)handle,
+        c_action,
+        start,
+        end
+    );
+    (*env)->ReleaseStringUTFChars(env, action, c_action);
+    return take_owned_string(env, json);
+}
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeEditorSaveJson(JNIEnv *env, jclass clazz, jlong handle) {
+    (void)clazz;
+    if (handle == 0) {
+        return NULL;
+    }
+    return take_owned_string(
+        env,
+        scoria_mobile_editor_save_json((ScoriaMobileVault *)(intptr_t)handle)
+    );
+}
+
+JNIEXPORT void JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeEditorClose(JNIEnv *env, jclass clazz, jlong handle) {
+    (void)env;
+    (void)clazz;
+    if (handle != 0) {
+        scoria_mobile_editor_close((ScoriaMobileVault *)(intptr_t)handle);
+    }
+}

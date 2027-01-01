@@ -6,7 +6,11 @@
 //! while leaving native touch UI to Xcode (SwiftUI/UIKit) and Android
 //! (Jetpack Compose/Views).
 
+pub mod editor;
 pub mod ffi;
+
+pub use editor::EditorState;
+use editor::MobileEditor;
 
 use scoria_cache::{all_tags, index_markdown, note_properties, LinkResolver, MetadataCache};
 use scoria_formats::config::{AppConfig, AppearanceConfig};
@@ -186,6 +190,7 @@ pub struct MobileVault {
     app: AppConfig,
     appearance: AppearanceConfig,
     excluded: ExcludeFilters,
+    editor: Option<MobileEditor>,
 }
 
 impl MobileVault {
@@ -215,6 +220,7 @@ impl MobileVault {
             app,
             appearance,
             excluded,
+            editor: None,
         })
     }
 
@@ -379,6 +385,82 @@ impl MobileVault {
             line: embed.position.start.line,
             embedded_html,
         }
+    }
+
+    /// Closes and discards any active mobile editor buffer.
+    pub fn close_editor(&mut self) {
+        self.editor = None;
+    }
+
+    /// Opens `rel` into a [`scoria_text::TextBuffer`]-backed editor preserving
+    /// line endings and any UTF-8 BOM.
+    pub fn open_editor(&mut self, rel: &str) -> Result<EditorState, MobileError> {
+        let path = self
+            .vault
+            .files()
+            .iter()
+            .find(|f| f.path.eq_ignore_ascii_case(rel))
+            .map(|f| f.path.clone())
+            .ok_or_else(|| MobileError::NotFound(rel.to_string()))?;
+
+        let raw = std::fs::read_to_string(self.vault.absolute(&path))?;
+        self.texts.insert(path.clone(), raw.clone());
+        let editor = MobileEditor::from_raw(path, &raw);
+        let state = editor.state();
+        self.editor = Some(editor);
+        Ok(state)
+    }
+
+    /// Syncs full-text UI edits and UTF-16 selection into the active editor.
+    pub fn sync_editor(
+        &mut self,
+        new_text: &str,
+        sel_start_utf16: usize,
+        sel_end_utf16: usize,
+    ) -> Result<EditorState, MobileError> {
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| MobileError::Operation("no active editor session".to_string()))?;
+        Ok(editor.sync_text(new_text, sel_start_utf16, sel_end_utf16))
+    }
+
+    /// Runs an Obsidian mobile toolbar action (`undo`, `redo`, `bold`,
+    /// `checklist`, `heading_1`, etc.) in `scoria-text`.
+    pub fn editor_action(
+        &mut self,
+        action: &str,
+        sel_start_utf16: usize,
+        sel_end_utf16: usize,
+    ) -> Result<EditorState, MobileError> {
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| MobileError::Operation("no active editor session".to_string()))?;
+        editor.apply_action(action, sel_start_utf16, sel_end_utf16, &self.app)
+    }
+
+    /// Saves the active editor with byte-preserving line endings/BOM if dirty
+    /// and returns the freshly indexed [`NoteView`].
+    pub fn save_editor(&mut self) -> Result<NoteView, MobileError> {
+        let (path, dirty, contents) = {
+            let editor = self
+                .editor
+                .as_ref()
+                .ok_or_else(|| MobileError::Operation("no active editor session".to_string()))?;
+            (
+                editor.path().to_string(),
+                editor.is_dirty(),
+                editor.file_contents(),
+            )
+        };
+        if dirty {
+            self.write_note(&path, &contents)?;
+            if let Some(editor) = self.editor.as_mut() {
+                editor.mark_saved();
+            }
+        }
+        self.read_note(&path)
     }
 
     /// Writes `content` to an existing or relative vault note path safely,
@@ -735,5 +817,41 @@ mod tests {
         let updated = mv.read_note("Notes/Created.md").unwrap();
         assert!(updated.content.starts_with("# Updated"));
         assert_eq!(mv.read_note("Index.md").unwrap().backlinks.len(), 1);
+    }
+
+    #[test]
+    fn editor_preserves_crlf_and_bom_with_undo_redo_and_formatting() {
+        let dir = sample_vault();
+        let original =
+            "\u{feff}---\r\ntitle: Legacy\r\nunknown_key: keep-me\r\n---\r\nHello world\r\n";
+        std::fs::write(dir.path().join("Notes/CRLF.md"), original).unwrap();
+
+        let mut mv = MobileVault::open(dir.path()).unwrap();
+        let state = mv.open_editor("Notes/CRLF.md").unwrap();
+        assert!(state.crlf);
+        assert!(state.bom);
+        assert!(!state.dirty);
+        assert!(!state.can_undo);
+
+        let world_start = state.text.find("world").unwrap();
+        let bold = mv
+            .editor_action("bold", world_start, world_start + "world".len())
+            .unwrap();
+        assert!(bold.text.contains("Hello **world**"));
+        assert!(bold.can_undo);
+        assert!(bold.dirty);
+
+        let saved_view = mv.save_editor().unwrap();
+        assert!(saved_view.content.contains("\u{feff}---\r\n"));
+        assert!(saved_view.content.contains("Hello **world**\r\n"));
+        assert!(saved_view.content.contains("unknown_key: keep-me"));
+
+        let undone = mv.editor_action("undo", 0, 0).unwrap();
+        assert!(undone.text.contains("Hello world"));
+        assert!(undone.can_redo);
+
+        mv.save_editor().unwrap();
+        let disk_after_undo = std::fs::read_to_string(dir.path().join("Notes/CRLF.md")).unwrap();
+        assert_eq!(disk_after_undo, original);
     }
 }

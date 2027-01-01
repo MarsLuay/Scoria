@@ -52,6 +52,22 @@ char *scoria_mobile_quick_switch_json(
     size_t max_results
 );
 
+char *scoria_mobile_editor_open_json(ScoriaMobileVault *vault, const char *rel_path_utf8);
+char *scoria_mobile_editor_sync_json(
+    ScoriaMobileVault *vault,
+    const char *text_utf8,
+    size_t sel_start_utf16,
+    size_t sel_end_utf16
+);
+char *scoria_mobile_editor_action_json(
+    ScoriaMobileVault *vault,
+    const char *action_utf8,
+    size_t sel_start_utf16,
+    size_t sel_end_utf16
+);
+char *scoria_mobile_editor_save_json(ScoriaMobileVault *vault);
+void scoria_mobile_editor_close(ScoriaMobileVault *vault);
+
 #ifdef __cplusplus
 }
 #endif

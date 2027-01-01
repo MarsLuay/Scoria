@@ -55,6 +55,10 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onConsumedPendingHeading = { viewModel.consumePendingHeading() },
+                    onToggleEditMode = { viewModel.toggleEditMode() },
+                    onSaveEdit = { viewModel.saveCurrentEdit() },
+                    onSyncEditorInput = { text, start, end -> viewModel.syncEditorInput(text, start, end) },
+                    onRunEditorAction = { actionId -> viewModel.runEditorAction(actionId) },
                 )
             }
         }

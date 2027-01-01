@@ -95,6 +95,21 @@ data class NoteView(
     val backlinks: List<BacklinkInfo> = emptyList(),
 )
 
+@Serializable
+data class EditorState(
+    val path: String,
+    val text: String,
+    @SerialName("sel_start_utf16") val selStartUtf16: Int,
+    @SerialName("sel_end_utf16") val selEndUtf16: Int,
+    @SerialName("can_undo") val canUndo: Boolean,
+    @SerialName("can_redo") val canRedo: Boolean,
+    val dirty: Boolean,
+    val crlf: Boolean,
+    val bom: Boolean,
+    val words: Int,
+    val chars: Int,
+)
+
 class ScoriaBridgeException(message: String) : Exception(message)
 
 internal object ScoriaJson {
@@ -132,6 +147,21 @@ object ScoriaNative {
 
     @JvmStatic
     external fun nativeResolveLink(handle: Long, linktext: String, sourcePath: String): String?
+
+    @JvmStatic
+    external fun nativeEditorOpenJson(handle: Long, relPath: String): String?
+
+    @JvmStatic
+    external fun nativeEditorSyncJson(handle: Long, text: String, selStartUtf16: Int, selEndUtf16: Int): String?
+
+    @JvmStatic
+    external fun nativeEditorActionJson(handle: Long, action: String, selStartUtf16: Int, selEndUtf16: Int): String?
+
+    @JvmStatic
+    external fun nativeEditorSaveJson(handle: Long): String?
+
+    @JvmStatic
+    external fun nativeEditorClose(handle: Long)
 }
 
 object ScoriaBridge {
@@ -177,6 +207,40 @@ class ScoriaVaultSession(rootPath: String) : Closeable {
     fun resolveLink(linktext: String, sourcePath: String): String? {
         check(handle != 0L) { "Vault session has already been closed" }
         return ScoriaNative.nativeResolveLink(handle, linktext, sourcePath)
+    }
+
+    fun openEditor(relativePath: String): EditorState {
+        check(handle != 0L) { "Vault session has already been closed" }
+        val json = ScoriaNative.nativeEditorOpenJson(handle, relativePath)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Unable to open editor for $relativePath")
+        return ScoriaJson.codec.decodeFromString(json)
+    }
+
+    fun syncEditor(text: String, selStartUtf16: Int, selEndUtf16: Int): EditorState {
+        check(handle != 0L) { "Vault session has already been closed" }
+        val json = ScoriaNative.nativeEditorSyncJson(handle, text, selStartUtf16, selEndUtf16)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Unable to sync editor text")
+        return ScoriaJson.codec.decodeFromString(json)
+    }
+
+    fun editorAction(action: String, selStartUtf16: Int, selEndUtf16: Int): EditorState {
+        check(handle != 0L) { "Vault session has already been closed" }
+        val json = ScoriaNative.nativeEditorActionJson(handle, action, selStartUtf16, selEndUtf16)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Unable to apply editor action $action")
+        return ScoriaJson.codec.decodeFromString(json)
+    }
+
+    fun saveEditor(): NoteView {
+        check(handle != 0L) { "Vault session has already been closed" }
+        val json = ScoriaNative.nativeEditorSaveJson(handle)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Unable to save note")
+        return ScoriaJson.codec.decodeFromString(json)
+    }
+
+    fun closeEditor() {
+        if (handle != 0L) {
+            ScoriaNative.nativeEditorClose(handle)
+        }
     }
 
     override fun close() {

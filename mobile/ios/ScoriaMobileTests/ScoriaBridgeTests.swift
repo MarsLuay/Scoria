@@ -79,6 +79,46 @@ final class ScoriaBridgeTests: XCTestCase {
         XCTAssertTrue(wrapped.contains("internal-embed"))
     }
 
+    func testEditorPreservesCrlfAndBomAcrossToolbarEditsAndUndoRedo() throws {
+        let root = try makeTempVault()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let crlfURL = root.appendingPathComponent("Notes/CRLF.md")
+        let original = "\u{feff}---\r\ntitle: Field\r\nunknown_key: keep-me\r\n---\r\nHello world\r\n"
+        try original.write(to: crlfURL, atomically: true, encoding: .utf8)
+
+        let session = try ScoriaVaultSession(rootPath: root.path)
+        let opened = try session.openEditor(at: "Notes/CRLF.md")
+        XCTAssertTrue(opened.crlf)
+        XCTAssertTrue(opened.bom)
+        XCTAssertFalse(opened.dirty)
+
+        let ns = opened.text as NSString
+        let range = ns.range(of: "world")
+        let bold = try session.editorAction(
+            "bold",
+            selStartUtf16: range.location,
+            selEndUtf16: range.location + range.length
+        )
+        XCTAssertTrue(bold.text.contains("Hello **world**"))
+        XCTAssertTrue(bold.canUndo)
+        XCTAssertTrue(bold.dirty)
+
+        let saved = try session.saveEditor()
+        XCTAssertTrue(saved.content.contains("\u{feff}---\r\n"))
+        XCTAssertTrue(saved.content.contains("Hello **world**\r\n"))
+        XCTAssertTrue(saved.content.contains("unknown_key: keep-me"))
+
+        let undone = try session.editorAction("undo", selStartUtf16: 0, selEndUtf16: 0)
+        XCTAssertTrue(undone.text.contains("Hello world"))
+        XCTAssertTrue(undone.canRedo)
+
+        _ = try session.saveEditor()
+        let onDiskBytes = try Data(contentsOf: crlfURL)
+        XCTAssertEqual(onDiskBytes, Data(original.utf8))
+        session.closeEditor()
+    }
+
     func testMissingVaultSurfacesRustErrorMessage() {
         let missing = FileManager.default.temporaryDirectory
             .appendingPathComponent("scoria-missing-\(UUID().uuidString)")

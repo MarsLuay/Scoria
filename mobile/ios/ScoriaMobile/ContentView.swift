@@ -254,6 +254,28 @@ private struct TopReaderHeader: View {
                     .controlSize(.small)
             }
 
+            if store.isEditing, store.editorState?.dirty == true {
+                Button {
+                    store.saveCurrentEdit()
+                } label: {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 34, height: 34)
+                }
+                .accessibilityLabel("Save note")
+            }
+
+            Button {
+                store.toggleEditMode()
+            } label: {
+                Image(systemName: store.isEditing ? "book.pages" : "square.and.pencil")
+                    .font(.title3)
+                    .frame(width: 34, height: 34)
+            }
+            .disabled(store.activeNote == nil)
+            .accessibilityLabel(store.isEditing ? "Switch to reading view" : "Edit note")
+
             Button(action: onOpenInspector) {
                 Image(systemName: "list.bullet.indent")
                     .font(.title3)
@@ -277,7 +299,10 @@ private struct ReaderBodyPane: View {
     let onOpenDrawer: () -> Void
 
     var body: some View {
-        if let note = store.activeNote {
+        if store.isEditing, let editorState = store.editorState {
+            NoteEditorView(store: store, state: editorState)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let note = store.activeNote {
             NoteReaderWebView(
                 note: note,
                 info: info,

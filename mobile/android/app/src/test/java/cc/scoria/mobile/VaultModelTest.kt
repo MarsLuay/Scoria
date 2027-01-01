@@ -80,5 +80,27 @@ class VaultModelTest {
         val html = MarkdownHtmlBuilder.wrap(note, info)
         assertTrue(html.contains("Properties (1)"))
         assertTrue(html.contains("internal-embed"))
+
+        val editorJson = """
+            {
+              "path": "Index.md",
+              "text": "# Index\n\nHello **world**",
+              "sel_start_utf16": 15,
+              "sel_end_utf16": 24,
+              "can_undo": true,
+              "can_redo": false,
+              "dirty": true,
+              "crlf": true,
+              "bom": true,
+              "words": 3,
+              "chars": 24
+            }
+        """.trimIndent()
+        val editorState = ScoriaJson.codec.decodeFromString<EditorState>(editorJson)
+        assertEquals("Index.md", editorState.path)
+        assertTrue(editorState.canUndo)
+        assertTrue(editorState.crlf)
+        assertTrue(editorState.bom)
+        assertTrue(editorState.dirty)
     }
 }
