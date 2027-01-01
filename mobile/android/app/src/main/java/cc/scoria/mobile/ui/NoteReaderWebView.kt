@@ -3,7 +3,6 @@ package cc.scoria.mobile.ui
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
-import android.webkit.URLConnection
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -19,6 +18,7 @@ import cc.scoria.mobile.MobileSettings
 import cc.scoria.mobile.NoteView
 import cc.scoria.mobile.VaultInfo
 import java.io.File
+import java.net.URLConnection
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -48,9 +48,9 @@ fun NoteReaderWebView(
         modifier = modifier,
         factory = { context ->
             WebView(context).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = false
-                settings.allowFileAccess = false
+                this.settings.javaScriptEnabled = true
+                this.settings.domStorageEnabled = false
+                this.settings.allowFileAccess = false
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(
                         view: WebView?,
