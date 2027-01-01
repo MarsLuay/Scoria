@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -69,6 +70,8 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
@@ -643,7 +646,7 @@ private fun VaultWorkspaceShell(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val sidebarWidth = minOf(330.dp, maxOf(270.dp, maxWidth * 0.82f))
+        val sidebarWidth = minOf(340.dp, maxOf(280.dp, maxWidth * 0.84f))
         val sidebarWidthPx = with(density) { sidebarWidth.toPx() }
         val springSpec = remember {
             spring<Float>(
@@ -694,9 +697,12 @@ private fun VaultWorkspaceShell(
             closeSidebars()
         }
 
+        val pushProgress = (abs(offsetPx.value) / sidebarWidthPx).coerceIn(0f, 1f)
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .pointerInput(sidebarWidthPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -756,172 +762,9 @@ private fun VaultWorkspaceShell(
                     }
                 },
         ) {
-            Scaffold(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .offset { IntOffset((offsetPx.value * 0.16f).roundToInt(), 0) },
-                topBar = {
-                    TopAppBar(
-                        navigationIcon = {
-                            IconButton(onClick = { toggleLeftSidebar() }) {
-                                Icon(Icons.Outlined.Menu, contentDescription = "Toggle left sidebar")
-                            }
-                        },
-                        title = {
-                            Column {
-                                Text(
-                                    text = state.activeTab?.title ?: info.name,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                state.activeNote?.let { note ->
-                                    val parent = note.path.substringBeforeLast('/', "")
-                                    val subtitle = if (parent.isEmpty()) info.name else "${info.name} / $parent"
-                                    Text(
-                                        text = subtitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        },
-                        actions = {
-                            if (state.isEditing && state.editorState?.dirty == true) {
-                                IconButton(onClick = onSaveEdit) {
-                                    Icon(
-                                        Icons.Outlined.CheckCircle,
-                                        contentDescription = "Save note",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = onToggleEditMode,
-                                enabled = state.activeNote != null,
-                            ) {
-                                Icon(
-                                    imageVector = if (state.isEditing) Icons.Outlined.MenuBook else Icons.Outlined.Edit,
-                                    contentDescription = if (state.isEditing) "Switch to reading view" else "Edit note",
-                                )
-                            }
-                            IconButton(
-                                onClick = { toggleRightSidebar() },
-                            ) {
-                                Icon(Icons.Outlined.FormatListBulleted, contentDescription = "Toggle right sidebar")
-                            }
-                        },
-                    )
-                },
-                bottomBar = {
-                    BottomNavigationStrip(
-                        canGoBack = state.activeTab?.canGoBack == true,
-                        canGoForward = state.activeTab?.canGoForward == true,
-                        tabCount = maxOf(state.tabs.size, 1),
-                        onGoBack = onGoBack,
-                        onGoForward = onGoForward,
-                        onQuickSwitch = onOpenQuickSwitcher,
-                        onOpenTabs = { showTabsSheet = true },
-                        onOpenCommandPalette = onOpenCommandPalette,
-                    )
-                },
-            ) { innerPadding ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                ) {
-                    if (state.isLoading) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-
-                    state.errorMessage?.let { error ->
-                        ErrorCallout(
-                            message = error,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
-
-                    val activeNote = state.activeNote
-                    val editorState = state.editorState
-                    if (state.isEditing && editorState != null) {
-                        NoteEditorPane(
-                            state = editorState,
-                            fontSizeSp = state.settings?.baseFontSize ?: 15,
-                            selStartUtf16 = state.editorSelectionStartUtf16,
-                            selEndUtf16 = state.editorSelectionEndUtf16,
-                            programmaticVersion = state.editorProgrammaticVersion,
-                            onTextOrSelectionChange = onSyncEditorInput,
-                            onAction = onRunEditorAction,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else if (activeNote != null) {
-                        NoteReaderWebView(
-                            note = activeNote,
-                            info = info,
-                            settings = state.settings,
-                            themeCss = state.themeCss,
-                            vaultRootPath = state.activeRootPath,
-                            pendingHeading = state.pendingHeadingScroll,
-                            onOpenInternalLink = onOpenInternalLink,
-                            onSelectTag = { tag ->
-                                onSelectDrawerTab(DrawerTab.SEARCH)
-                                onVaultSearchQueryChange("tag:$tag")
-                                openLeftSidebar()
-                            },
-                            onConsumedPendingHeading = onConsumedPendingHeading,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Description,
-                                contentDescription = null,
-                                modifier = Modifier.size(48.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text("No note open", style = MaterialTheme.typography.titleMedium)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Open the left sidebar or Quick Switcher to pick or create a note.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedButton(onClick = { openLeftSidebar() }) {
-                                    Text("Files")
-                                }
-                                Button(onClick = onOpenQuickSwitcher) {
-                                    Text("Quick Switcher")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            val scrimProgress = (abs(offsetPx.value) / sidebarWidthPx).coerceIn(0f, 1f)
-            if (scrimProgress > 0.001f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.36f * scrimProgress))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { closeSidebars() },
-                )
-            }
-
             if (offsetPx.value > 0.5f) {
-                ModalDrawerSheet(
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .width(sidebarWidth)
@@ -964,7 +807,8 @@ private fun VaultWorkspaceShell(
             }
 
             if (offsetPx.value < -0.5f) {
-                ModalDrawerSheet(
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .width(sidebarWidth)
@@ -995,6 +839,176 @@ private fun VaultWorkspaceShell(
                         },
                         onDismiss = { closeSidebars() },
                     )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape((28f * pushProgress).dp),
+                shadowElevation = (12f * pushProgress).dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .offset { IntOffset(offsetPx.value.roundToInt(), 0) },
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Scaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        topBar = {
+                            TopAppBar(
+                                navigationIcon = {
+                                    IconButton(onClick = { toggleLeftSidebar() }) {
+                                        Icon(Icons.Outlined.Menu, contentDescription = "Toggle left sidebar")
+                                    }
+                                },
+                                title = {
+                                    Column {
+                                        Text(
+                                            text = state.activeTab?.title ?: info.name,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        state.activeNote?.let { note ->
+                                            val parent = note.path.substringBeforeLast('/', "")
+                                            val subtitle = if (parent.isEmpty()) info.name else "${info.name} / $parent"
+                                            Text(
+                                                text = subtitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                },
+                                actions = {
+                                    if (state.isEditing && state.editorState?.dirty == true) {
+                                        IconButton(onClick = onSaveEdit) {
+                                            Icon(
+                                                Icons.Outlined.CheckCircle,
+                                                contentDescription = "Save note",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = onToggleEditMode,
+                                        enabled = state.activeNote != null,
+                                    ) {
+                                        Icon(
+                                            imageVector = if (state.isEditing) Icons.Outlined.MenuBook else Icons.Outlined.Edit,
+                                            contentDescription = if (state.isEditing) "Switch to reading view" else "Edit note",
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { toggleRightSidebar() },
+                                    ) {
+                                        Icon(Icons.Outlined.FormatListBulleted, contentDescription = "Toggle right sidebar")
+                                    }
+                                },
+                            )
+                        },
+                        bottomBar = {
+                            BottomNavigationStrip(
+                                canGoBack = state.activeTab?.canGoBack == true,
+                                canGoForward = state.activeTab?.canGoForward == true,
+                                tabCount = maxOf(state.tabs.size, 1),
+                                onGoBack = onGoBack,
+                                onGoForward = onGoForward,
+                                onQuickSwitch = onOpenQuickSwitcher,
+                                onOpenTabs = { showTabsSheet = true },
+                                onOpenCommandPalette = onOpenCommandPalette,
+                            )
+                        },
+                    ) { innerPadding ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding),
+                        ) {
+                            if (state.isLoading) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+
+                            state.errorMessage?.let { error ->
+                                ErrorCallout(
+                                    message = error,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+
+                            val activeNote = state.activeNote
+                            val editorState = state.editorState
+                            if (state.isEditing && editorState != null) {
+                                NoteEditorPane(
+                                    state = editorState,
+                                    fontSizeSp = state.settings?.baseFontSize ?: 15,
+                                    selStartUtf16 = state.editorSelectionStartUtf16,
+                                    selEndUtf16 = state.editorSelectionEndUtf16,
+                                    programmaticVersion = state.editorProgrammaticVersion,
+                                    onTextOrSelectionChange = onSyncEditorInput,
+                                    onAction = onRunEditorAction,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else if (activeNote != null) {
+                                NoteReaderWebView(
+                                    note = activeNote,
+                                    info = info,
+                                    settings = state.settings,
+                                    themeCss = state.themeCss,
+                                    vaultRootPath = state.activeRootPath,
+                                    pendingHeading = state.pendingHeadingScroll,
+                                    onOpenInternalLink = onOpenInternalLink,
+                                    onSelectTag = { tag ->
+                                        onSelectDrawerTab(DrawerTab.SEARCH)
+                                        onVaultSearchQueryChange("tag:$tag")
+                                        openLeftSidebar()
+                                    },
+                                    onConsumedPendingHeading = onConsumedPendingHeading,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Description,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(48.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Text("No note open", style = MaterialTheme.typography.titleMedium)
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "Open the left sidebar or Quick Switcher to pick or create a note.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        OutlinedButton(onClick = { openLeftSidebar() }) {
+                                            Text("Files")
+                                        }
+                                        Button(onClick = onOpenQuickSwitcher) {
+                                            Text("Quick Switcher")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (pushProgress > 0.05f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { closeSidebars() },
+                        )
+                    }
                 }
             }
         }
@@ -1131,16 +1145,28 @@ private fun VaultDrawerContent(
     onOpenFileEntry: (FileEntry) -> Unit,
     onOpenNotePath: (String) -> Unit,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
+    var vaultMenuExpanded by remember { mutableStateOf(false) }
+    var tabMenuExpanded by remember { mutableStateOf(false) }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
+    var showFileFilter by remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxHeight()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+    Column(
+        modifier = Modifier
+            .fillMaxHeight()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+                .padding(horizontal = 18.dp, vertical = 14.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { vaultMenuExpanded = true }
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
+            ) {
                 Text(
                     text = info.name,
                     style = MaterialTheme.typography.titleMedium,
@@ -1148,40 +1174,275 @@ private fun VaultDrawerContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = "${info.noteCount} notes · ${info.fileCount} files",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Spacer(modifier = Modifier.width(6.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = "Vault menu",
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
+
+            DropdownMenu(
+                expanded = vaultMenuExpanded,
+                onDismissRequest = { vaultMenuExpanded = false },
+            ) {
+                DropdownMenuItem(
+                    text = { Text("New note") },
+                    leadingIcon = { Icon(Icons.Outlined.NoteAdd, null) },
+                    onClick = {
+                        vaultMenuExpanded = false
+                        onNewNote()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Open Another Vault...") },
+                    leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) },
+                    onClick = {
+                        vaultMenuExpanded = false
+                        onPickAnotherVault()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Refresh Vault") },
+                    leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
+                    onClick = {
+                        vaultMenuExpanded = false
+                        onRefresh()
+                    },
+                )
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text("Close Vault") },
+                    leadingIcon = { Icon(Icons.Outlined.Close, null) },
+                    onClick = {
+                        vaultMenuExpanded = false
+                        onCloseVault()
+                    },
                 )
             }
-            IconButton(onClick = onNewNote) {
-                Icon(Icons.Outlined.NoteAdd, contentDescription = "New note")
+        }
+
+        Box(modifier = Modifier.weight(1f)) {
+            when (state.drawerTab) {
+                DrawerTab.FILES -> {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (showFileFilter || state.isSearching) {
+                            OutlinedTextField(
+                                value = state.searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                placeholder = { Text("Filter file names") },
+                                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = {
+                                            onSearchQueryChange("")
+                                            showFileFilter = false
+                                        },
+                                    ) {
+                                        Icon(Icons.Outlined.Close, contentDescription = "Clear filter")
+                                    }
+                                },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                            )
+                        }
+
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            if (state.isSearching) {
+                                val folders = state.filteredFolders
+                                val files = state.filteredFiles
+                                if (folders.isNotEmpty()) {
+                                    item(key = "matching-folders-header") {
+                                        SectionHeader("Matching Folders (${folders.size})")
+                                    }
+                                    items(folders, key = { "search-folder:$it" }) { folder ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        ) {
+                                            Icon(Icons.Outlined.Folder, contentDescription = null)
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Text(folder, style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                    }
+                                }
+
+                                item(key = "matching-files-header") {
+                                    SectionHeader("Matching Files (${files.size})")
+                                }
+                                items(files, key = { "search-file:${it.path}" }) { entry ->
+                                    FileRow(
+                                        entry = entry,
+                                        subtitle = entry.parentFolder.ifEmpty { "/" },
+                                        depth = 0,
+                                        isSelected = entry.path == state.activeNote?.path,
+                                        onClick = { onOpenFileEntry(entry) },
+                                    )
+                                }
+                            } else {
+                                val visibleRows = flattenVisibleTree(state.treeNodes, state.expandedFolders, depth = 0)
+                                items(visibleRows, key = { it.node.id }) { row ->
+                                    when (val node = row.node) {
+                                        is VaultTreeNode.FolderNode -> {
+                                            FolderRow(
+                                                folder = node,
+                                                depth = row.depth,
+                                                expanded = node.path in state.expandedFolders,
+                                                onToggle = { onToggleFolder(node.path) },
+                                            )
+                                        }
+                                        is VaultTreeNode.FileNode -> {
+                                            FileRow(
+                                                entry = node.entry,
+                                                subtitle = null,
+                                                depth = row.depth,
+                                                isSelected = node.entry.path == state.activeNote?.path,
+                                                onClick = { onOpenFileEntry(node.entry) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                DrawerTab.SEARCH -> {
+                    DrawerSearchPane(
+                        query = state.vaultSearchQuery,
+                        hits = state.vaultSearchHits,
+                        error = state.vaultSearchError,
+                        onQueryChange = onVaultSearchQueryChange,
+                        onOpenPath = onOpenNotePath,
+                    )
+                }
             }
-            IconButton(onClick = onOpenSettings) {
-                Icon(Icons.Outlined.Settings, contentDescription = "Settings")
-            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
             Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(Icons.Outlined.MoreVert, contentDescription = "Vault actions")
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { tabMenuExpanded = true },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = state.drawerTab.label,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Outlined.UnfoldMore,
+                            contentDescription = "Sidebar view",
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
                 DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
+                    expanded = tabMenuExpanded,
+                    onDismissRequest = { tabMenuExpanded = false },
+                ) {
+                    DrawerTab.entries.forEach { tab ->
+                        DropdownMenuItem(
+                            text = { Text(tab.label) },
+                            trailingIcon = if (state.drawerTab == tab) {
+                                { Icon(Icons.Outlined.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                tabMenuExpanded = false
+                                onSelectDrawerTab(tab)
+                            },
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Box {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { moreMenuExpanded = true },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.MoreHoriz,
+                            contentDescription = "Vault options",
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = moreMenuExpanded,
+                    onDismissRequest = { moreMenuExpanded = false },
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Open Another Vault...") },
-                        leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) },
+                        text = { Text("New note") },
+                        leadingIcon = { Icon(Icons.Outlined.NoteAdd, null) },
                         onClick = {
-                            menuExpanded = false
-                            onPickAnotherVault()
+                            moreMenuExpanded = false
+                            onNewNote()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (showFileFilter) "Hide file filter" else "Filter files") },
+                        leadingIcon = { Icon(Icons.Outlined.Tune, null) },
+                        onClick = {
+                            moreMenuExpanded = false
+                            if (state.drawerTab != DrawerTab.FILES) {
+                                onSelectDrawerTab(DrawerTab.FILES)
+                            }
+                            showFileFilter = !showFileFilter
+                            if (!showFileFilter) {
+                                onSearchQueryChange("")
+                            }
                         },
                     )
                     DropdownMenuItem(
                         text = { Text("Refresh Vault") },
                         leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
                         onClick = {
-                            menuExpanded = false
+                            moreMenuExpanded = false
                             onRefresh()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Open Another Vault...") },
+                        leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) },
+                        onClick = {
+                            moreMenuExpanded = false
+                            onPickAnotherVault()
                         },
                     )
                     HorizontalDivider()
@@ -1189,117 +1450,30 @@ private fun VaultDrawerContent(
                         text = { Text("Close Vault") },
                         leadingIcon = { Icon(Icons.Outlined.Close, null) },
                         onClick = {
-                            menuExpanded = false
+                            moreMenuExpanded = false
                             onCloseVault()
                         },
                     )
                 }
             }
-        }
 
-        SecondaryTabRow(selectedTabIndex = state.drawerTab.ordinal) {
-            DrawerTab.entries.forEach { tab ->
-                Tab(
-                    selected = state.drawerTab == tab,
-                    onClick = { onSelectDrawerTab(tab) },
-                    text = { Text(tab.label) },
-                )
-            }
-        }
+            Spacer(modifier = Modifier.weight(1f))
 
-        when (state.drawerTab) {
-            DrawerTab.FILES -> {
-                OutlinedTextField(
-                    value = state.searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    placeholder = { Text("Filter file names") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (state.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(Icons.Outlined.Close, contentDescription = "Clear filter")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-
-                HorizontalDivider(modifier = Modifier.padding(top = 4.dp))
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                ) {
-                    if (state.isSearching) {
-                        val folders = state.filteredFolders
-                        val files = state.filteredFiles
-                        if (folders.isNotEmpty()) {
-                            item(key = "matching-folders-header") {
-                                SectionHeader("Matching Folders (${folders.size})")
-                            }
-                            items(folders, key = { "search-folder:$it" }) { folder ->
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                                ) {
-                                    Icon(Icons.Outlined.Folder, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(folder, style = MaterialTheme.typography.bodyMedium)
-                                }
-                            }
-                        }
-
-                        item(key = "matching-files-header") {
-                            SectionHeader("Matching Files (${files.size})")
-                        }
-                        items(files, key = { "search-file:${it.path}" }) { entry ->
-                            FileRow(
-                                entry = entry,
-                                subtitle = entry.parentFolder.ifEmpty { "/" },
-                                depth = 0,
-                                isSelected = entry.path == state.activeNote?.path,
-                                onClick = { onOpenFileEntry(entry) },
-                            )
-                        }
-                    } else {
-                        val visibleRows = flattenVisibleTree(state.treeNodes, state.expandedFolders, depth = 0)
-                        items(visibleRows, key = { it.node.id }) { row ->
-                            when (val node = row.node) {
-                                is VaultTreeNode.FolderNode -> {
-                                    FolderRow(
-                                        folder = node,
-                                        depth = row.depth,
-                                        expanded = node.path in state.expandedFolders,
-                                        onToggle = { onToggleFolder(node.path) },
-                                    )
-                                }
-                                is VaultTreeNode.FileNode -> {
-                                    FileRow(
-                                        entry = node.entry,
-                                        subtitle = null,
-                                        depth = row.depth,
-                                        isSelected = node.entry.path == state.activeNote?.path,
-                                        onClick = { onOpenFileEntry(node.entry) },
-                                    )
-                                }
-                            }
-                        }
-                    }
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onOpenSettings),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = "Settings",
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
-            }
-            DrawerTab.SEARCH -> {
-                DrawerSearchPane(
-                    query = state.vaultSearchQuery,
-                    hits = state.vaultSearchHits,
-                    error = state.vaultSearchError,
-                    onQueryChange = onVaultSearchQueryChange,
-                    onOpenPath = onOpenNotePath,
-                )
             }
         }
     }
@@ -1612,37 +1786,48 @@ private fun FileRow(
     isSelected: Boolean,
     onClick: () -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    val displayTitle = if (entry.kind == "markdown") MarkdownHtmlBuilder.displayTitle(entry.path) else entry.name
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (isSelected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(start = (16 + depth * 16).dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = (depth * 14).dp, top = 2.dp, bottom = 2.dp),
     ) {
-        Icon(
-            imageVector = iconForKind(entry.kind),
-            contentDescription = null,
-            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = entry.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            subtitle?.let {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            if (entry.kind != "markdown") {
+                Icon(
+                    imageVector = iconForKind(entry.kind),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = displayTitle,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                subtitle?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

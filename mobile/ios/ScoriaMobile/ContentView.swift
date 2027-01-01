@@ -350,7 +350,7 @@ private struct VaultWorkspaceShell: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let drawerWidth = min(330, max(270, proxy.size.width * 0.82))
+            let drawerWidth = min(340, max(280, proxy.size.width * 0.84))
             let baseOffset: CGFloat = store.isDrawerOpen ? drawerWidth : (store.isRightDrawerOpen ? -drawerWidth : 0)
             let minOffset: CGFloat = -drawerWidth
             let maxOffset: CGFloat = drawerWidth
@@ -361,6 +361,57 @@ private struct VaultWorkspaceShell: View {
             let springAnim = Animation.spring(response: 0.24, dampingFraction: 0.92)
 
             ZStack {
+                HStack(spacing: 0) {
+                    NavigationDrawerView(
+                        store: store,
+                        info: info,
+                        expandedFolders: $expandedFolders,
+                        onPickAnotherVault: {
+                            withAnimation(springAnim) {
+                                store.isDrawerOpen = false
+                            }
+                            onPickAnotherVault()
+                        },
+                        onCloseDrawer: {
+                            withAnimation(springAnim) {
+                                store.isDrawerOpen = false
+                            }
+                        }
+                    )
+                    .frame(width: drawerWidth)
+                    .background(
+                        Color(.secondarySystemBackground)
+                            .ignoresSafeArea()
+                    )
+                    .offset(x: min(0, max(-drawerWidth, offsetX - drawerWidth)))
+                    .allowsHitTesting(leftProgress > 0.02)
+                    .accessibilityHidden(!store.isDrawerOpen)
+
+                    Spacer(minLength: 0)
+                }
+
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+
+                    RightSideInspectorDrawer(
+                        store: store,
+                        note: store.activeNote,
+                        onClose: {
+                            withAnimation(springAnim) {
+                                store.isRightDrawerOpen = false
+                            }
+                        }
+                    )
+                    .frame(width: drawerWidth)
+                    .background(
+                        Color(.secondarySystemBackground)
+                            .ignoresSafeArea()
+                    )
+                    .offset(x: max(0, min(drawerWidth, drawerWidth + offsetX)))
+                    .allowsHitTesting(rightProgress > 0.02)
+                    .accessibilityHidden(!store.isRightDrawerOpen)
+                }
+
                 VStack(spacing: 0) {
                     TopReaderHeader(
                         store: store,
@@ -406,81 +457,34 @@ private struct VaultWorkspaceShell: View {
                         onShowCommands: { store.openCommandPalette() }
                     )
                 }
-                .offset(x: offsetX * 0.14)
-
-                Color.black.opacity(0.32 * progress)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(store.isDrawerOpen || store.isRightDrawerOpen)
-                    .onTapGesture {
-                        withAnimation(springAnim) {
-                            store.isDrawerOpen = false
-                            store.isRightDrawerOpen = false
-                        }
+                .background(Color(.systemBackground).ignoresSafeArea())
+                .overlay {
+                    if store.isDrawerOpen || store.isRightDrawerOpen {
+                        Color.black.opacity(0.001)
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                withAnimation(springAnim) {
+                                    store.isDrawerOpen = false
+                                    store.isRightDrawerOpen = false
+                                }
+                            }
                     }
-
-                HStack(spacing: 0) {
-                    NavigationDrawerView(
-                        store: store,
-                        info: info,
-                        expandedFolders: $expandedFolders,
-                        onPickAnotherVault: {
-                            withAnimation(springAnim) {
-                                store.isDrawerOpen = false
-                            }
-                            onPickAnotherVault()
-                        },
-                        onCloseDrawer: {
-                            withAnimation(springAnim) {
-                                store.isDrawerOpen = false
-                            }
-                        }
-                    )
-                    .frame(width: drawerWidth)
-                    .background(
-                        Color(.systemBackground)
-                            .ignoresSafeArea()
-                            .shadow(
-                                color: .black.opacity(leftProgress > 0.005 ? 0.18 * leftProgress : 0),
-                                radius: 14,
-                                x: 4,
-                                y: 0
-                            )
-                    )
-                    .offset(x: min(0, max(-drawerWidth, offsetX - drawerWidth)))
-                    .allowsHitTesting(leftProgress > 0.02)
-                    .accessibilityHidden(!store.isDrawerOpen)
-
-                    Spacer(minLength: 0)
                 }
-
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-
-                    RightSideInspectorDrawer(
-                        store: store,
-                        note: store.activeNote,
-                        onClose: {
-                            withAnimation(springAnim) {
-                                store.isRightDrawerOpen = false
-                            }
-                        }
+                .clipShape(
+                    RoundedRectangle(
+                        cornerRadius: progress > 0.005 ? 36 * progress : 0,
+                        style: .continuous
                     )
-                    .frame(width: drawerWidth)
-                    .background(
-                        Color(.systemBackground)
-                            .ignoresSafeArea()
-                            .shadow(
-                                color: .black.opacity(rightProgress > 0.005 ? 0.18 * rightProgress : 0),
-                                radius: 14,
-                                x: -4,
-                                y: 0
-                            )
-                    )
-                    .offset(x: max(0, min(drawerWidth, drawerWidth + offsetX)))
-                    .allowsHitTesting(rightProgress > 0.02)
-                    .accessibilityHidden(!store.isRightDrawerOpen)
-                }
+                )
+                .shadow(
+                    color: .black.opacity(progress > 0.005 ? 0.25 * progress : 0),
+                    radius: 16,
+                    x: 0,
+                    y: 0
+                )
+                .offset(x: offsetX)
             }
+            .background(Color(.secondarySystemBackground).ignoresSafeArea())
             .background(
                 SidebarPanBridge(
                     isEnabled: canSwipeSidebars,
@@ -699,8 +703,10 @@ private struct TopReaderHeader: View {
         HStack(spacing: 10) {
             Button(action: onToggleLeftSidebar) {
                 Image(systemName: "sidebar.left")
-                    .font(.title3)
-                    .frame(width: 34, height: 34)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 36, height: 36)
+                    .background(Color(.tertiarySystemFill), in: Circle())
             }
             .accessibilityLabel("Toggle left sidebar")
 
@@ -748,8 +754,10 @@ private struct TopReaderHeader: View {
 
             Button(action: onToggleRightSidebar) {
                 Image(systemName: "sidebar.right")
-                    .font(.title3)
-                    .frame(width: 34, height: 34)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 36, height: 36)
+                    .background(Color(.tertiarySystemFill), in: Circle())
             }
             .accessibilityLabel("Toggle right sidebar")
         }
@@ -892,40 +900,21 @@ private struct NavigationDrawerView: View {
     let onPickAnotherVault: () -> Void
     let onCloseDrawer: () -> Void
 
+    @State private var showingFileFilter = false
+
     private var isSearchingFiles: Bool {
         !store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(info.name)
-                        .font(.headline)
-                        .lineLimit(1)
-                    Text("\(info.noteCount) notes · \(info.fileCount) files")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button {
-                    store.showingNewNotePrompt = true
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                        .font(.body)
-                }
-                .accessibilityLabel("New note")
-
-                Button {
-                    onCloseDrawer()
-                    store.showingSettings = true
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.body)
-                }
-                .accessibilityLabel("Settings")
-
+            HStack(spacing: 8) {
                 Menu {
+                    Button {
+                        store.showingNewNotePrompt = true
+                    } label: {
+                        Label("New note", systemImage: "square.and.pencil")
+                    }
                     Button(action: onPickAnotherVault) {
                         Label("Open Another Vault...", systemImage: "folder.badge.plus")
                     }
@@ -941,52 +930,48 @@ private struct NavigationDrawerView: View {
                         Label("Close Vault", systemImage: "xmark.circle")
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.title3)
+                    HStack(spacing: 6) {
+                        Text(info.name)
+                            .font(.headline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 18, height: 18)
+                            .background(Color(.tertiarySystemFill), in: Circle())
+                    }
                 }
-                Button(action: onCloseDrawer) {
-                    Image(systemName: "xmark")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
 
-            Picker("Left Sidebar", selection: $store.drawerTab) {
-                ForEach(DrawerTab.allCases) { tab in
-                    Text(tab.rawValue).tag(tab)
-                }
+                Spacer()
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 12)
-            .padding(.bottom, 8)
+            .padding(.horizontal, 18)
+            .padding(.top, 14)
+            .padding(.bottom, 12)
 
             switch store.drawerTab {
             case .files:
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField("Filter file names", text: $store.searchText)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    if !store.searchText.isEmpty {
+                if showingFileFilter || isSearchingFiles {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                        TextField("Filter file names", text: $store.searchText)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
                         Button {
                             store.searchText = ""
+                            showingFileFilter = false
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 8)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
-
-                Divider()
 
                 List {
                     if isSearchingFiles {
@@ -999,6 +984,8 @@ private struct NavigationDrawerView: View {
                     } else if store.treeNodes.isEmpty {
                         Text("This vault has no visible folders or files.")
                             .foregroundStyle(.secondary)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                     } else {
                         ForEach(store.treeNodes) { node in
                             VaultTreeRow(
@@ -1011,6 +998,7 @@ private struct NavigationDrawerView: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
                 .refreshable {
                     store.refresh()
                 }
@@ -1018,6 +1006,95 @@ private struct NavigationDrawerView: View {
             case .search:
                 DrawerSearchView(store: store)
             }
+
+            HStack(spacing: 12) {
+                Menu {
+                    ForEach(DrawerTab.allCases) { tab in
+                        Button {
+                            store.drawerTab = tab
+                        } label: {
+                            if store.drawerTab == tab {
+                                Label(tab.rawValue, systemImage: "checkmark")
+                            } else {
+                                Text(tab.rawValue)
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(store.drawerTab.rawValue)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(Color(.tertiarySystemFill), in: Capsule())
+                }
+                .accessibilityLabel("Sidebar view")
+
+                Menu {
+                    Button {
+                        store.showingNewNotePrompt = true
+                    } label: {
+                        Label("New note", systemImage: "square.and.pencil")
+                    }
+                    Button {
+                        if store.drawerTab != .files {
+                            store.drawerTab = .files
+                        }
+                        showingFileFilter.toggle()
+                        if !showingFileFilter {
+                            store.searchText = ""
+                        }
+                    } label: {
+                        Label(
+                            showingFileFilter ? "Hide file filter" : "Filter files",
+                            systemImage: "line.3.horizontal.decrease.circle"
+                        )
+                    }
+                    Button {
+                        store.refresh()
+                    } label: {
+                        Label("Refresh Vault", systemImage: "arrow.clockwise")
+                    }
+                    Button(action: onPickAnotherVault) {
+                        Label("Open Another Vault...", systemImage: "folder.badge.plus")
+                    }
+                    Divider()
+                    Button(role: .destructive) {
+                        store.closeVault()
+                    } label: {
+                        Label("Close Vault", systemImage: "xmark.circle")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 40, height: 40)
+                        .background(Color(.tertiarySystemFill), in: Circle())
+                }
+                .accessibilityLabel("Vault options")
+
+                Spacer()
+
+                Button {
+                    onCloseDrawer()
+                    store.showingSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.body)
+                        .foregroundStyle(.primary)
+                        .frame(width: 40, height: 40)
+                        .background(Color(.tertiarySystemFill), in: Circle())
+                }
+                .accessibilityLabel("Settings")
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
         }
     }
 }
@@ -1164,10 +1241,15 @@ private struct VaultTreeRow: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         case let .file(entry):
             FileRowButton(entry: entry, subtitle: nil, isSelected: entry.path == activePath) {
                 onSelectFile(entry)
             }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10))
         }
     }
 }
@@ -1178,17 +1260,24 @@ private struct FileRowButton: View {
     let isSelected: Bool
     let action: () -> Void
 
+    private var displayName: String {
+        entry.kind == "markdown" ? MarkdownDocumentHTML.displayTitle(for: entry.path) : entry.name
+    }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: iconName(for: entry.kind))
-                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
-                    .frame(width: 20)
+                if entry.kind != "markdown" {
+                    Image(systemName: iconName(for: entry.kind))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 18)
+                }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.name)
-                        .fontWeight(isSelected ? .semibold : .regular)
-                        .foregroundStyle(isSelected ? Color.accentColor : .primary)
+                    Text(displayName)
+                        .font(.body)
+                        .fontWeight(isSelected ? .medium : .regular)
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
                     if let subtitle {
                         Text(subtitle)
@@ -1200,7 +1289,15 @@ private struct FileRowButton: View {
 
                 Spacer()
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isSelected ? Color(.tertiarySystemFill) : Color.clear)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
+        .buttonStyle(.plain)
     }
 
     private func iconName(for kind: String) -> String {

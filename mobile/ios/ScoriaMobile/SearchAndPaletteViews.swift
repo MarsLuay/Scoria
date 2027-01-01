@@ -26,13 +26,11 @@ struct DrawerSearchView: View {
                     }
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
             .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 14)
             .padding(.bottom, 8)
-
-            Divider()
 
             if let err = store.vaultSearchError {
                 Text(err)
@@ -84,6 +82,7 @@ struct DrawerSearchView: View {
                 }
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
         }
     }
 }
@@ -392,6 +391,7 @@ struct RightSideInspectorDrawer: View {
                 }
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
         }
     }
 }
