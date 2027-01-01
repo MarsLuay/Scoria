@@ -58,14 +58,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cc.scoria.mobile.EditorState
@@ -147,6 +156,14 @@ fun NoteEditorPane(
                     fontSize = fontSizeSp.coerceIn(12, 28).sp,
                     lineHeight = (fontSizeSp.coerceIn(12, 28) + 9).sp,
                     color = MaterialTheme.colorScheme.onSurface,
+                ),
+                visualTransformation = LivePreviewVisualTransformation(
+                    selectionMin = fieldValue.selection.min,
+                    selectionMax = fieldValue.selection.max,
+                    baseSizeSp = fontSizeSp.coerceIn(12, 28),
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    mutedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    codeBgColor = MaterialTheme.colorScheme.surfaceVariant,
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 modifier = Modifier
@@ -256,5 +273,248 @@ fun NoteEditorPane(
                 }
             }
         }
+    }
+}
+
+private class LivePreviewVisualTransformation(
+    private val selectionMin: Int,
+    private val selectionMax: Int,
+    private val baseSizeSp: Int,
+    private val accentColor: Color,
+    private val mutedColor: Color,
+    private val codeBgColor: Color,
+) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text
+        val n = raw.length
+        if (n == 0) {
+            return TransformedText(text, OffsetMapping.Identity)
+        }
+
+        val selStart = selectionMin.coerceIn(0, n)
+        val selEnd = selectionMax.coerceIn(selStart, n)
+
+        data class LineBounds(val start: Int, val end: Int, val isActive: Boolean)
+        val lines = mutableListOf<LineBounds>()
+        var idx = 0
+        while (idx < n) {
+            val nl = raw.indexOf('\n', idx)
+            val lineEnd = if (nl >= 0) nl else n
+            val contentEnd = if (lineEnd > idx && raw[lineEnd - 1] == '\r') lineEnd - 1 else lineEnd
+            val active = if (selStart == selEnd) {
+                selStart in idx..contentEnd
+            } else {
+                maxOf(selStart, idx) <= minOf(selEnd, contentEnd)
+            }
+            lines.add(LineBounds(idx, contentEnd, active))
+            idx = if (nl >= 0) nl + 1 else n
+        }
+        if (raw.endsWith('\n') || raw.endsWith('\r')) {
+            lines.add(LineBounds(n, n, selEnd >= n))
+        }
+
+        val mathFenceRegex = Regex("""^\s*\$\$\s*$""")
+        val mathFenceIdx = mutableSetOf<Int>()
+        val mathBodyIdx = mutableSetOf<Int>()
+        val activeFormulaIdx = mutableSetOf<Int>()
+        var openFence: Int? = null
+        for (i in lines.indices) {
+            val segment = raw.substring(lines[i].start, lines[i].end)
+            if (mathFenceRegex.matches(segment)) {
+                val startIdx = openFence
+                if (startIdx != null) {
+                    mathFenceIdx.add(startIdx)
+                    mathFenceIdx.add(i)
+                    for (b in (startIdx + 1) until i) mathBodyIdx.add(b)
+                    if ((startIdx..i).any { lines[it].isActive }) {
+                        for (b in startIdx..i) activeFormulaIdx.add(b)
+                    }
+                    openFence = null
+                } else {
+                    openFence = i
+                }
+            }
+        }
+
+        data class PendingSpan(val start: Int, val end: Int, val style: SpanStyle)
+        val hidden = ArrayList<IntRange>()
+        val styled = ArrayList<PendingSpan>()
+
+        val headingRegex = Regex("""^(#{1,6})([ \t]+)""")
+        val quoteRegex = Regex("""^(>[ \t]?)""")
+        val inlineRegex = Regex(
+            """\$\$(.+?)\$\$|\$([^\$\n]+?)\$|`([^`\n]+?)`|!?\[\[([^\]\|\n]+?)\|([^\]\n]+?)\]\]|!?\[\[([^\]\n]+?)\]\]|\[([^\]\n]+?)\]\(([^)\n]+?)\)|==([^=\n]+?)==|~~([^~\n]+?)~~|\*\*\*([^\*\n]+?)\*\*\*|___([^_\n]+?)___|\*\*([^\*\n]+?)\*\*|__([^_\n]+?)__|(?<![A-Za-z0-9_])\*([^\*\n]+?)\*(?![A-Za-z0-9_])|(?<![A-Za-z0-9_])_([^_\n]+?)_(?![A-Za-z0-9_])"""
+        )
+
+        fun markSyntax(start: Int, end: Int, active: Boolean) {
+            if (end <= start) return
+            if (active) {
+                styled.add(PendingSpan(start, end, SpanStyle(color = mutedColor)))
+            } else {
+                hidden.add(start until end)
+            }
+        }
+
+        for (i in lines.indices) {
+            val line = lines[i]
+            if (line.end <= line.start) continue
+            val isActive = line.isActive || i in activeFormulaIdx
+            val segment = raw.substring(line.start, line.end)
+
+            if (i in mathFenceIdx) {
+                markSyntax(line.start, line.end, isActive)
+                continue
+            }
+            if (i in mathBodyIdx) {
+                styled.add(PendingSpan(line.start, line.end, SpanStyle(fontFamily = FontFamily.Monospace, color = accentColor)))
+                continue
+            }
+
+            var bodyOffset = 0
+            val hMatch = headingRegex.find(segment)
+            val qMatch = if (hMatch == null) quoteRegex.find(segment) else null
+            val headingSizeSp = if (hMatch != null) {
+                val lvl = hMatch.groupValues[1].length
+                val factor = when (lvl) {
+                    1 -> 1.65f
+                    2 -> 1.38f
+                    3 -> 1.2f
+                    4 -> 1.1f
+                    else -> 1f
+                }
+                val prefixLen = hMatch.value.length
+                styled.add(PendingSpan(line.start, line.end, SpanStyle(fontSize = (baseSizeSp * factor).sp, fontWeight = FontWeight.Bold)))
+                markSyntax(line.start, line.start + prefixLen, isActive)
+                bodyOffset = prefixLen
+                (baseSizeSp * factor).sp
+            } else if (qMatch != null) {
+                val prefixLen = qMatch.value.length
+                if (line.start + prefixLen < line.end) {
+                    styled.add(PendingSpan(line.start + prefixLen, line.end, SpanStyle(fontStyle = FontStyle.Italic, color = mutedColor)))
+                }
+                markSyntax(line.start, line.start + prefixLen, isActive)
+                bodyOffset = prefixLen
+                baseSizeSp.sp
+            } else {
+                baseSizeSp.sp
+            }
+
+            val bodySub = segment.substring(bodyOffset)
+            for (m in inlineRegex.findAll(bodySub)) {
+                val absStart = line.start + bodyOffset + m.range.first
+                val absEnd = line.start + bodyOffset + m.range.last + 1
+                val g = m.groups
+                val contentGroup = when {
+                    g[1] != null || g[2] != null -> {
+                        val grp = g[1] ?: g[2]!!
+                        val cs = line.start + bodyOffset + grp.range.first
+                        val ce = line.start + bodyOffset + grp.range.last + 1
+                        styled.add(PendingSpan(cs, ce, SpanStyle(fontFamily = FontFamily.Monospace, color = accentColor)))
+                        cs to ce
+                    }
+                    g[3] != null -> {
+                        val grp = g[3]!!
+                        val cs = line.start + bodyOffset + grp.range.first
+                        val ce = line.start + bodyOffset + grp.range.last + 1
+                        styled.add(PendingSpan(cs, ce, SpanStyle(fontFamily = FontFamily.Monospace, background = codeBgColor)))
+                        cs to ce
+                    }
+                    g[5] != null || g[6] != null || g[7] != null -> {
+                        val grp = g[5] ?: g[6] ?: g[7]!!
+                        val cs = line.start + bodyOffset + grp.range.first
+                        val ce = line.start + bodyOffset + grp.range.last + 1
+                        styled.add(PendingSpan(cs, ce, SpanStyle(color = accentColor, textDecoration = TextDecoration.Underline)))
+                        cs to ce
+                    }
+                    g[9] != null -> {
+                        val grp = g[9]!!
+                        val cs = line.start + bodyOffset + grp.range.first
+                        val ce = line.start + bodyOffset + grp.range.last + 1
+                        styled.add(PendingSpan(cs, ce, SpanStyle(background = accentColor.copy(alpha = 0.24f))))
+                        cs to ce
+                    }
+                    g[10] != null -> {
+                        val grp = g[10]!!
+                        val cs = line.start + bodyOffset + grp.range.first
+                        val ce = line.start + bodyOffset + grp.range.last + 1
+                        styled.add(PendingSpan(cs, ce, SpanStyle(textDecoration = TextDecoration.LineThrough, color = mutedColor)))
+                        cs to ce
+                    }
+                    g[11] != null || g[12] != null -> {
+                        val grp = g[11] ?: g[12]!!
+                        val cs = line.start + bodyOffset + grp.range.first
+                        val ce = line.start + bodyOffset + grp.range.last + 1
+                        styled.add(PendingSpan(cs, ce, SpanStyle(fontSize = headingSizeSp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic)))
+                        cs to ce
+                    }
+                    g[13] != null || g[14] != null -> {
+                        val grp = g[13] ?: g[14]!!
+                        val cs = line.start + bodyOffset + grp.range.first
+                        val ce = line.start + bodyOffset + grp.range.last + 1
+                        styled.add(PendingSpan(cs, ce, SpanStyle(fontSize = headingSizeSp, fontWeight = FontWeight.Bold)))
+                        cs to ce
+                    }
+                    g[15] != null || g[16] != null -> {
+                        val grp = g[15] ?: g[16]!!
+                        val cs = line.start + bodyOffset + grp.range.first
+                        val ce = line.start + bodyOffset + grp.range.last + 1
+                        styled.add(PendingSpan(cs, ce, SpanStyle(fontSize = headingSizeSp, fontStyle = FontStyle.Italic)))
+                        cs to ce
+                    }
+                    else -> null
+                }
+                if (contentGroup != null) {
+                    markSyntax(absStart, contentGroup.first, isActive)
+                    markSyntax(contentGroup.second, absEnd, isActive)
+                }
+            }
+        }
+
+        val isHidden = BooleanArray(n)
+        for (r in hidden) {
+            val s = r.first.coerceIn(0, n)
+            val e = (r.last + 1).coerceIn(s, n)
+            for (k in s until e) isHidden[k] = true
+        }
+
+        val origToTrans = IntArray(n + 1)
+        val outChars = StringBuilder(n)
+        for (i in 0 until n) {
+            origToTrans[i] = outChars.length
+            if (!isHidden[i]) {
+                outChars.append(raw[i])
+            }
+        }
+        origToTrans[n] = outChars.length
+
+        val outLen = outChars.length
+        val transToOrig = IntArray(outLen + 1)
+        var tPos = 0
+        for (i in 0 until n) {
+            if (!isHidden[i]) {
+                transToOrig[tPos++] = i
+            }
+        }
+        transToOrig[outLen] = n
+
+        val annotated = buildAnnotatedString {
+            append(outChars.toString())
+            for (span in styled) {
+                val ts = origToTrans[span.start.coerceIn(0, n)]
+                val te = origToTrans[span.end.coerceIn(0, n)]
+                if (te > ts) {
+                    addStyle(span.style, ts, te)
+                }
+            }
+        }
+
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int =
+                origToTrans[offset.coerceIn(0, n)]
+
+            override fun transformedToOriginal(offset: Int): Int =
+                transToOrig[offset.coerceIn(0, outLen)]
+        }
+        return TransformedText(annotated, mapping)
     }
 }

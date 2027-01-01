@@ -105,6 +105,21 @@ final class ScoriaBridgeTests: XCTestCase {
             placeAtEnd: true
         )
         XCTAssertEqual(caretAtEnd, 24)
+
+        let doc = "# Welcome\n\n*italic* and $x+y$\n\n$$\na^2 + b^2\n$$\n"
+        // Caret on line 2 (*italic* and $x+y$): `# ` on line 1 is hidden, line 2 delimiters visible, $$ block hidden.
+        let line2Plan = LivePreviewFormatter.buildPlan(text: doc, selectionStart: 12, selectionEnd: 12)
+        XCTAssertTrue(line2Plan.styles.contains(where: { $0.range == NSRange(location: 0, length: 2) && $0.kind == .syntaxHidden }))
+        XCTAssertTrue(line2Plan.styles.contains(where: { $0.range == NSRange(location: 11, length: 1) && $0.kind == .syntaxVisible }))
+        XCTAssertTrue(line2Plan.styles.contains(where: { $0.range == NSRange(location: 31, length: 2) && $0.kind == .syntaxHidden }))
+
+        // Caret inside heading line 1: `# ` reveals; caret inside $$ formula block: both `$$` fences reveal.
+        let headingActive = LivePreviewFormatter.buildPlan(text: doc, selectionStart: 4, selectionEnd: 4)
+        XCTAssertTrue(headingActive.styles.contains(where: { $0.range == NSRange(location: 0, length: 2) && $0.kind == .syntaxVisible }))
+
+        let mathActive = LivePreviewFormatter.buildPlan(text: doc, selectionStart: 36, selectionEnd: 36)
+        XCTAssertTrue(mathActive.styles.contains(where: { $0.range == NSRange(location: 31, length: 2) && $0.kind == .syntaxVisible }))
+        XCTAssertTrue(mathActive.styles.contains(where: { $0.range == NSRange(location: 44, length: 2) && $0.kind == .syntaxVisible }))
     }
 
     func testEditorPreservesCrlfAndBomAcrossToolbarEditsAndUndoRedo() throws {
