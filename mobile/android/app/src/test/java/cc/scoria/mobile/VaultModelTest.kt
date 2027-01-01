@@ -1,5 +1,7 @@
 package cc.scoria.mobile
 
+import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -160,5 +162,18 @@ class VaultModelTest {
             ),
             VaultLocationSource.entries,
         )
+
+        val tempRoot = Files.createTempDirectory("scoria-android-vaults").toFile()
+        try {
+            val alphaObsidian = File(tempRoot, "Alpha/.obsidian").apply { mkdirs() }
+            alphaObsidian.setLastModified(1_000L)
+            File(tempRoot, "Alpha").setLastModified(1_000L)
+            val betaObsidian = File(tempRoot, "Beta/.obsidian").apply { mkdirs() }
+            betaObsidian.setLastModified(2_000L)
+            File(tempRoot, "Beta").setLastModified(2_000L)
+            assertEquals("Beta", VaultViewModel.findMostRecentInAppVault(tempRoot)?.name)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
     }
 }

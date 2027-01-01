@@ -368,17 +368,33 @@ final class VaultStore: ObservableObject {
     private enum DefaultsKey {
         static let bookmarkData = "scoria.mobile.lastVaultBookmark"
         static let vaultName = "scoria.mobile.lastVaultName"
+        static let inAppVaultName = "scoria.mobile.lastInAppVaultName"
         static let appLanguage = "scoria.mobile.appLanguage"
     }
 
     private let defaults: UserDefaults
+    private let inAppVaultsRoot: URL?
 
-    init(defaults: UserDefaults = .standard) {
+    init(
+        defaults: UserDefaults = .standard,
+        inAppVaultsRoot: URL? = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+        autoOpenLastVault: Bool = true
+    ) {
         self.defaults = defaults
+        self.inAppVaultsRoot = inAppVaultsRoot
         let savedLanguage = defaults.string(forKey: DefaultsKey.appLanguage).flatMap(AppLanguage.init(rawValue:))
         self.selectedLanguage = savedLanguage ?? .en
-        if defaults.data(forKey: DefaultsKey.bookmarkData) != nil {
+
+        if defaults.data(forKey: DefaultsKey.bookmarkData) != nil ||
+            defaults.string(forKey: DefaultsKey.inAppVaultName) != nil {
             self.recentVaultName = defaults.string(forKey: DefaultsKey.vaultName)
+                ?? defaults.string(forKey: DefaultsKey.inAppVaultName)
+        } else if let latestInApp = Self.findMostRecentInAppVault(in: inAppVaultsRoot) {
+            self.recentVaultName = latestInApp.lastPathComponent
+        }
+
+        if autoOpenLastVault, let startupURL = preferredStartupVaultURL() {
+            openVault(at: startupURL, saveBookmark: false, suppressErrorOnFailure: true)
         }
     }
 
@@ -405,7 +421,7 @@ final class VaultStore: ObservableObject {
             errorMessage = "Enter a valid vault name without / or \\ characters."
             return
         }
-        guard let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+        guard let docsURL = inAppVaultsRoot else {
             errorMessage = "Unable to locate Scoria's on-device vault directory."
             return
         }
@@ -424,6 +440,61 @@ final class VaultStore: ObservableObject {
         } catch {
             errorMessage = "Could not create vault: \(error.localizedDescription)"
         }
+    }
+
+    static func findMostRecentInAppVault(in root: URL?) -> URL? {
+        guard let root,
+              let entries = try? FileManager.default.contentsOfDirectory(
+                  at: root,
+                  includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
+                  options: [.skipsHiddenFiles]
+              ) else {
+            return nil
+        }
+
+        let vaults = entries.compactMap { entry -> (URL, Date)? in
+            let values = try? entry.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey])
+            guard values?.isDirectory == true else { return nil }
+            let configDir = entry.appendingPathComponent(".obsidian", isDirectory: true)
+            var isConfigDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: configDir.path, isDirectory: &isConfigDir),
+                  isConfigDir.boolValue else {
+                return nil
+            }
+            let modified = (try? configDir.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                ?? values?.contentModificationDate
+                ?? .distantPast
+            return (entry, modified)
+        }
+
+        return vaults.max(by: { $0.1 < $1.1 })?.0
+    }
+
+    func preferredStartupVaultURL() -> URL? {
+        if let data = defaults.data(forKey: DefaultsKey.bookmarkData) {
+            var isStale = false
+            if let url = try? URL(
+                resolvingBookmarkData: data,
+                options: [],
+                relativeTo: nil,
+                bookmarkDataIsStale: &isStale
+            ), FileManager.default.fileExists(atPath: url.path) {
+                return url
+            }
+            defaults.removeObject(forKey: DefaultsKey.bookmarkData)
+        }
+
+        if let inAppName = defaults.string(forKey: DefaultsKey.inAppVaultName),
+           let root = inAppVaultsRoot {
+            let candidate = root.appendingPathComponent(inAppName, isDirectory: true)
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: candidate.path, isDirectory: &isDir), isDir.boolValue {
+                return candidate
+            }
+            defaults.removeObject(forKey: DefaultsKey.inAppVaultName)
+        }
+
+        return Self.findMostRecentInAppVault(in: inAppVaultsRoot)
     }
 
     deinit {
@@ -464,26 +535,16 @@ final class VaultStore: ObservableObject {
     }
 
     func reopenLastVault() {
-        guard let data = defaults.data(forKey: DefaultsKey.bookmarkData) else {
-            errorMessage = "No saved vault bookmark found."
+        if let url = preferredStartupVaultURL() {
+            openVault(at: url, saveBookmark: true)
             return
         }
 
-        do {
-            var isStale = false
-            let url = try URL(
-                resolvingBookmarkData: data,
-                options: [],
-                relativeTo: nil,
-                bookmarkDataIsStale: &isStale
-            )
-            openVault(at: url, saveBookmark: true)
-        } catch {
-            defaults.removeObject(forKey: DefaultsKey.bookmarkData)
-            defaults.removeObject(forKey: DefaultsKey.vaultName)
-            recentVaultName = nil
-            errorMessage = "Could not reopen the previous vault: \(error.localizedDescription)"
-        }
+        defaults.removeObject(forKey: DefaultsKey.bookmarkData)
+        defaults.removeObject(forKey: DefaultsKey.inAppVaultName)
+        defaults.removeObject(forKey: DefaultsKey.vaultName)
+        recentVaultName = nil
+        errorMessage = "No saved vault found."
     }
 
     func refresh() {
@@ -936,7 +997,7 @@ final class VaultStore: ObservableObject {
         }
     }
 
-    func openVault(at url: URL, saveBookmark: Bool) {
+    func openVault(at url: URL, saveBookmark: Bool, suppressErrorOnFailure: Bool = false) {
         isLoading = true
         errorMessage = nil
 
@@ -990,7 +1051,9 @@ final class VaultStore: ObservableObject {
                     self.releaseSecurityScope()
                 }
                 self.isLoading = false
-                self.errorMessage = error.localizedDescription
+                if !suppressErrorOnFailure {
+                    self.errorMessage = error.localizedDescription
+                }
             }
         }
     }
@@ -1014,6 +1077,12 @@ final class VaultStore: ObservableObject {
 
     private func persistBookmark(for url: URL, vaultName: String) {
         defaults.set(vaultName, forKey: DefaultsKey.vaultName)
+        if let root = inAppVaultsRoot?.standardizedFileURL,
+           url.deletingLastPathComponent().standardizedFileURL == root {
+            defaults.set(url.lastPathComponent, forKey: DefaultsKey.inAppVaultName)
+        } else {
+            defaults.removeObject(forKey: DefaultsKey.inAppVaultName)
+        }
         if let data = try? url.bookmarkData(
             options: [],
             includingResourceValuesForKeys: nil,

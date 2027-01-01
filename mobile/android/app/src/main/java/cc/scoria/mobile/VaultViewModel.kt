@@ -153,15 +153,48 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(
         VaultUiState(
-            recentVaultName = prefs.getString(KEY_RECENT_NAME, null)
-                ?.takeIf {
-                    prefs.getString(KEY_RECENT_URI, null) != null ||
-                        prefs.getString(KEY_RECENT_LOCAL_PATH, null) != null
-                },
+            recentVaultName = resolveInitialRecentVaultName(),
             selectedLanguage = AppLanguage.fromCode(prefs.getString(KEY_APP_LANGUAGE, null)),
         )
     )
     val uiState: StateFlow<VaultUiState> = _uiState.asStateFlow()
+
+    init {
+        restoreLastVaultOnLaunch()
+    }
+
+    private fun inAppVaultsRoot(): File = File(getApplication<Application>().filesDir, "vaults")
+
+    private fun resolveInitialRecentVaultName(): String? {
+        val savedName = prefs.getString(KEY_RECENT_NAME, null)
+        if (savedName != null &&
+            (prefs.getString(KEY_RECENT_URI, null) != null ||
+                prefs.getString(KEY_RECENT_LOCAL_PATH, null) != null)
+        ) {
+            return savedName
+        }
+        return findMostRecentInAppVault(inAppVaultsRoot())?.name
+    }
+
+    private fun restoreLastVaultOnLaunch() {
+        val rawUri = prefs.getString(KEY_RECENT_URI, null)
+        if (rawUri != null) {
+            loadVault(Uri.parse(rawUri), persistSelection = false, suppressErrorOnFailure = true)
+            return
+        }
+        val localPath = prefs.getString(KEY_RECENT_LOCAL_PATH, null)
+        if (localPath != null) {
+            val localDir = File(localPath)
+            if (localDir.isDirectory) {
+                loadLocalDirectory(localDir, persistSelection = false, suppressErrorOnFailure = true)
+                return
+            }
+            prefs.edit().remove(KEY_RECENT_LOCAL_PATH).apply()
+        }
+        findMostRecentInAppVault(inAppVaultsRoot())?.let { fallbackDir ->
+            loadLocalDirectory(fallbackDir, persistSelection = false, suppressErrorOnFailure = true)
+        }
+    }
 
     override fun onCleared() {
         super.onCleared()
@@ -206,7 +239,15 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
         val localPath = prefs.getString(KEY_RECENT_LOCAL_PATH, null)
         if (localPath != null) {
-            loadLocalDirectory(File(localPath), persistSelection = true)
+            val localDir = File(localPath)
+            if (localDir.isDirectory) {
+                loadLocalDirectory(localDir, persistSelection = true)
+                return
+            }
+        }
+        val fallback = findMostRecentInAppVault(inAppVaultsRoot())
+        if (fallback != null) {
+            loadLocalDirectory(fallback, persistSelection = true)
             return
         }
         _uiState.update { it.copy(errorMessage = "No saved vault folder found.") }
@@ -860,7 +901,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun loadVault(uri: Uri, persistSelection: Boolean) {
+    private fun loadVault(
+        uri: Uri,
+        persistSelection: Boolean,
+        suppressErrorOnFailure: Boolean = false,
+    ) {
         val switchingSource = activeTreeUri != uri || activeLocalPath != null
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
 
@@ -885,17 +930,28 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 applyLoadedVault(loaded, switchingSource, resolved.rootPath, resolved.isSafSnapshot)
             }.onFailure { error ->
+                if (suppressErrorOnFailure) {
+                    prefs.edit().remove(KEY_RECENT_URI).apply()
+                    findMostRecentInAppVault(inAppVaultsRoot())?.let { fallbackDir ->
+                        loadLocalDirectory(fallbackDir, persistSelection = false, suppressErrorOnFailure = true)
+                        return@launch
+                    }
+                }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = error.message ?: "Unable to open vault folder.",
+                        errorMessage = if (suppressErrorOnFailure) null else (error.message ?: "Unable to open vault folder."),
                     )
                 }
             }
         }
     }
 
-    private fun loadLocalDirectory(dir: File, persistSelection: Boolean) {
+    private fun loadLocalDirectory(
+        dir: File,
+        persistSelection: Boolean,
+        suppressErrorOnFailure: Boolean = false,
+    ) {
         val path = dir.absolutePath
         val switchingSource = activeLocalPath != path || activeTreeUri != null
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
@@ -919,10 +975,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 applyLoadedVault(loaded, switchingSource, path, isSafSnapshot = false)
             }.onFailure { error ->
+                if (suppressErrorOnFailure) {
+                    prefs.edit().remove(KEY_RECENT_LOCAL_PATH).apply()
+                }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = error.message ?: "Unable to open vault folder.",
+                        errorMessage = if (suppressErrorOnFailure) null else (error.message ?: "Unable to open vault folder."),
                     )
                 }
             }
@@ -1013,12 +1072,22 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val themeCss: String,
     )
 
-    private companion object {
+    companion object {
         const val PREFS_NAME = "scoria_mobile_prefs"
         const val KEY_RECENT_URI = "recent_tree_uri"
         const val KEY_RECENT_LOCAL_PATH = "recent_local_path"
         const val KEY_RECENT_NAME = "recent_vault_name"
         const val KEY_APP_LANGUAGE = "app_language"
+
+        fun findMostRecentInAppVault(vaultsRoot: File): File? {
+            if (!vaultsRoot.isDirectory) return null
+            val children = vaultsRoot.listFiles() ?: return null
+            return children
+                .filter { dir -> dir.isDirectory && File(dir, ".obsidian").isDirectory }
+                .maxByOrNull { dir ->
+                    maxOf(File(dir, ".obsidian").lastModified(), dir.lastModified())
+                }
+        }
 
         fun sanitizeVaultName(rawName: String): String? {
             val trimmed = rawName.trim()

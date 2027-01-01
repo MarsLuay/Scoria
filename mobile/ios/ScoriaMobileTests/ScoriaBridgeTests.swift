@@ -225,13 +225,61 @@ final class ScoriaBridgeTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        let store = VaultStore(defaults: defaults)
+        let store = VaultStore(defaults: defaults, inAppVaultsRoot: nil, autoOpenLastVault: false)
         XCTAssertEqual(store.selectedLanguage, .en)
         store.setLanguage(.ja)
         XCTAssertEqual(store.selectedLanguage, .ja)
 
-        let reloaded = VaultStore(defaults: defaults)
+        let reloaded = VaultStore(defaults: defaults, inAppVaultsRoot: nil, autoOpenLastVault: false)
         XCTAssertEqual(reloaded.selectedLanguage, .ja)
         XCTAssertEqual(VaultLocationSource.allCases, [.onThisDevice, .githubRepo, .other])
+    }
+
+    @MainActor
+    func testAutoRestoresLastUsedOrMostRecentInAppVault() async throws {
+        let suite = "cc.scoria.test.startup.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("scoria-inapp-vaults-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+
+        let first = root.appendingPathComponent("Alpha", isDirectory: true)
+        let firstConfig = first.appendingPathComponent(".obsidian", isDirectory: true)
+        try FileManager.default.createDirectory(at: firstConfig, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 1_000)],
+            ofItemAtPath: firstConfig.path
+        )
+
+        let second = root.appendingPathComponent("Beta", isDirectory: true)
+        let secondConfig = second.appendingPathComponent(".obsidian", isDirectory: true)
+        try FileManager.default.createDirectory(at: secondConfig, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 2_000)],
+            ofItemAtPath: secondConfig.path
+        )
+
+        // Without saved defaults, picks most recently created/modified in-app vault ("Beta").
+        let freshStore = VaultStore(defaults: defaults, inAppVaultsRoot: root, autoOpenLastVault: false)
+        XCTAssertEqual(freshStore.preferredStartupVaultURL()?.standardizedFileURL, second.standardizedFileURL)
+        XCTAssertEqual(freshStore.recentVaultName, "Beta")
+
+        // When user switches to "Alpha", last-used tracking opens "Alpha" on next launch.
+        freshStore.openVault(at: first, saveBookmark: true)
+        for _ in 0..<50 where freshStore.sessionInfo == nil || freshStore.isLoading {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(freshStore.sessionInfo?.name, "Alpha")
+
+        let reopenedStore = VaultStore(defaults: defaults, inAppVaultsRoot: root, autoOpenLastVault: true)
+        XCTAssertEqual(reopenedStore.preferredStartupVaultURL()?.standardizedFileURL, first.standardizedFileURL)
+        for _ in 0..<50 where reopenedStore.sessionInfo == nil || reopenedStore.isLoading {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(reopenedStore.sessionInfo?.name, "Alpha")
     }
 }
