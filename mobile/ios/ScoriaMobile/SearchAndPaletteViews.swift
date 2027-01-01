@@ -246,13 +246,13 @@ struct CommandPaletteSheet: View {
 
 struct RightSideInspectorDrawer: View {
     @ObservedObject var store: VaultStore
-    let note: NoteView
+    let note: NoteView?
     let onClose: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(MarkdownDocumentHTML.displayTitle(for: note.path))
+                Text(note.map { MarkdownDocumentHTML.displayTitle(for: $0.path) } ?? "Right Sidebar")
                     .font(.headline)
                     .lineLimit(1)
                 Spacer()
@@ -280,88 +280,114 @@ struct RightSideInspectorDrawer: View {
             List {
                 switch store.inspectorPanel {
                 case .outline:
-                    if note.headings.isEmpty {
-                        Text("No headings in this note.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(note.headings) { heading in
-                            Button {
-                                store.pendingHeadingScroll = heading.heading
-                                onClose()
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Text("H\(heading.level)")
-                                        .font(.caption.monospaced())
-                                        .foregroundStyle(Color.accentColor)
-                                    Text(heading.heading)
-                                        .foregroundStyle(.primary)
-                                        .padding(.leading, CGFloat(max(0, Int(heading.level) - 1) * 10))
+                    if let note {
+                        if note.headings.isEmpty {
+                            Text("No headings in this note.")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(note.headings) { heading in
+                                Button {
+                                    store.pendingHeadingScroll = heading.heading
+                                    onClose()
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Text("H\(heading.level)")
+                                            .font(.caption.monospaced())
+                                            .foregroundStyle(Color.accentColor)
+                                        Text(heading.heading)
+                                            .foregroundStyle(.primary)
+                                            .padding(.leading, CGFloat(max(0, Int(heading.level) - 1) * 10))
+                                    }
                                 }
                             }
                         }
+                    } else {
+                        Text("Open or create a note to view its outline.")
+                            .foregroundStyle(.secondary)
                     }
 
                 case .backlinks:
-                    if note.backlinks.isEmpty {
-                        Text("No backlinks point to this note.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(note.backlinks) { backlink in
-                            Button {
-                                store.openNote(at: backlink.source)
-                                onClose()
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(MarkdownDocumentHTML.displayTitle(for: backlink.source))
-                                        .font(.body.weight(.medium))
-                                        .foregroundStyle(.primary)
-                                    Text("\(backlink.source):\(backlink.line + 1) · \(backlink.original)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                    if let note {
+                        if note.backlinks.isEmpty {
+                            Text("No backlinks point to this note.")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(note.backlinks) { backlink in
+                                Button {
+                                    store.openNote(at: backlink.source)
+                                    onClose()
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(MarkdownDocumentHTML.displayTitle(for: backlink.source))
+                                            .font(.body.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                        Text("\(backlink.source):\(backlink.line + 1) · \(backlink.original)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                         }
+                    } else {
+                        Text("Open or create a note to view backlinks.")
+                            .foregroundStyle(.secondary)
                     }
 
                 case .links:
-                    if note.links.isEmpty {
-                        Text("No outgoing links in this note.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(note.links) { link in
-                            Button {
-                                store.openInternalLink(link.link)
-                                onClose()
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(link.displayText ?? link.link)
-                                        .foregroundStyle(link.resolvedPath != nil ? Color.accentColor : .secondary)
-                                    Text(link.resolvedPath ?? "Unresolved link")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                    if let note {
+                        if note.links.isEmpty {
+                            Text("No outgoing links in this note.")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(note.links) { link in
+                                Button {
+                                    store.openInternalLink(link.link)
+                                    onClose()
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(link.displayText ?? link.link)
+                                            .foregroundStyle(link.resolvedPath != nil ? Color.accentColor : .secondary)
+                                        Text(link.resolvedPath ?? "Unresolved link")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                         }
+                    } else {
+                        Text("Open or create a note to view outgoing links.")
+                            .foregroundStyle(.secondary)
                     }
 
                 case .info:
-                    Section("Stats") {
-                        LabeledContent("Path", value: note.path)
-                        LabeledContent("Words", value: "\(note.words)")
-                        LabeledContent("Characters", value: "\(note.chars)")
-                    }
-                    if !note.tags.isEmpty {
-                        Section("Tags") {
-                            ForEach(note.tags, id: \.self) { tag in
-                                Button {
-                                    store.openSearchDrawer(initialQuery: "tag:\(tag)")
-                                } label: {
-                                    Text(tag)
-                                        .font(.body.monospaced())
-                                        .foregroundStyle(Color.accentColor)
+                    if let note {
+                        Section("Stats") {
+                            LabeledContent("Path", value: note.path)
+                            LabeledContent("Words", value: "\(note.words)")
+                            LabeledContent("Characters", value: "\(note.chars)")
+                        }
+                        if !note.tags.isEmpty {
+                            Section("Tags") {
+                                ForEach(note.tags, id: \.self) { tag in
+                                    Button {
+                                        store.openSearchDrawer(initialQuery: "tag:\(tag)")
+                                    } label: {
+                                        Text(tag)
+                                            .font(.body.monospaced())
+                                            .foregroundStyle(Color.accentColor)
+                                    }
                                 }
                             }
                         }
+                    } else if let info = store.sessionInfo {
+                        Section("Vault") {
+                            LabeledContent("Name", value: info.name)
+                            LabeledContent("Files", value: "\(info.fileCount)")
+                            LabeledContent("Notes", value: "\(info.noteCount)")
+                        }
+                    } else {
+                        Text("No note open.")
+                            .foregroundStyle(.secondary)
                     }
                 }
             }

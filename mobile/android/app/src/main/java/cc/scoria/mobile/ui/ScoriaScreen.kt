@@ -645,7 +645,6 @@ private fun VaultWorkspaceShell(
         val density = LocalDensity.current
         val sidebarWidth = minOf(330.dp, maxOf(270.dp, maxWidth * 0.82f))
         val sidebarWidthPx = with(density) { sidebarWidth.toPx() }
-        val hasRightSidebar = state.activeNote != null
         val springSpec = remember {
             spring<Float>(
                 dampingRatio = Spring.DampingRatioNoBouncy,
@@ -675,7 +674,6 @@ private fun VaultWorkspaceShell(
         }
 
         fun toggleRightSidebar() {
-            if (!hasRightSidebar) return
             if (offsetPx.value < -sidebarWidthPx * 0.5f) {
                 closeSidebars()
             } else {
@@ -684,10 +682,10 @@ private fun VaultWorkspaceShell(
             }
         }
 
-        LaunchedEffect(state.showingInspectorSheet, hasRightSidebar) {
-            if (state.showingInspectorSheet && hasRightSidebar) {
+        LaunchedEffect(state.showingInspectorSheet) {
+            if (state.showingInspectorSheet) {
                 offsetPx.animateTo(-sidebarWidthPx, springSpec)
-            } else if (!state.showingInspectorSheet && offsetPx.targetValue < 0f) {
+            } else if (offsetPx.targetValue < 0f) {
                 offsetPx.animateTo(0f, springSpec)
             }
         }
@@ -699,7 +697,7 @@ private fun VaultWorkspaceShell(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(sidebarWidthPx, hasRightSidebar) {
+                .pointerInput(sidebarWidthPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         var horizontalLocked = false
@@ -707,7 +705,7 @@ private fun VaultWorkspaceShell(
                         var totalDy = 0f
                         val velocityTracker = VelocityTracker()
                         velocityTracker.addPosition(down.uptimeMillis, down.position)
-                        val minPx = if (hasRightSidebar) -sidebarWidthPx else 0f
+                        val minPx = -sidebarWidthPx
 
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -743,7 +741,7 @@ private fun VaultWorkspaceShell(
                             val projected = (current + vx * 0.18f).coerceIn(minPx, sidebarWidthPx)
                             val target = when {
                                 current > sidebarWidthPx * 0.35f || projected > sidebarWidthPx * 0.45f -> sidebarWidthPx
-                                hasRightSidebar && (current < -sidebarWidthPx * 0.35f || projected < -sidebarWidthPx * 0.45f) -> -sidebarWidthPx
+                                current < -sidebarWidthPx * 0.35f || projected < -sidebarWidthPx * 0.45f -> -sidebarWidthPx
                                 else -> 0f
                             }
                             scope.launch {
@@ -810,7 +808,6 @@ private fun VaultWorkspaceShell(
                             }
                             IconButton(
                                 onClick = { toggleRightSidebar() },
-                                enabled = state.activeNote != null,
                             ) {
                                 Icon(Icons.Outlined.FormatListBulleted, contentDescription = "Toggle right sidebar")
                             }
@@ -966,7 +963,7 @@ private fun VaultWorkspaceShell(
                 }
             }
 
-            if (offsetPx.value < -0.5f && state.activeNote != null) {
+            if (offsetPx.value < -0.5f) {
                 ModalDrawerSheet(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -976,6 +973,7 @@ private fun VaultWorkspaceShell(
                 ) {
                     RightSidebarContent(
                         note = state.activeNote,
+                        vaultInfo = info,
                         selectedPanel = state.inspectorPanel,
                         onSelectPanel = onSelectInspectorPanel,
                         onJumpToHeading = { heading ->
@@ -1380,7 +1378,8 @@ private fun TabsBottomSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RightSidebarContent(
-    note: NoteView,
+    note: NoteView?,
+    vaultInfo: VaultInfo,
     selectedPanel: InspectorPanel,
     onSelectPanel: (InspectorPanel) -> Unit,
     onJumpToHeading: (String) -> Unit,
@@ -1402,7 +1401,7 @@ private fun RightSidebarContent(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = MarkdownHtmlBuilder.displayTitle(note.path),
+                text = note?.let { MarkdownHtmlBuilder.displayTitle(it.path) } ?: "Right Sidebar",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -1431,7 +1430,9 @@ private fun RightSidebarContent(
         ) {
             when (selectedPanel) {
                 InspectorPanel.OUTLINE -> {
-                    if (note.headings.isEmpty()) {
+                    if (note == null) {
+                        item { Text("Open or create a note to view its outline.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    } else if (note.headings.isEmpty()) {
                         item { Text("No headings in this note.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     } else {
                         items(note.headings) { heading ->
@@ -1454,7 +1455,9 @@ private fun RightSidebarContent(
                     }
                 }
                 InspectorPanel.BACKLINKS -> {
-                    if (note.backlinks.isEmpty()) {
+                    if (note == null) {
+                        item { Text("Open or create a note to view backlinks.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    } else if (note.backlinks.isEmpty()) {
                         item { Text("No backlinks point to this note.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     } else {
                         items(note.backlinks) { backlink ->
@@ -1475,7 +1478,9 @@ private fun RightSidebarContent(
                     }
                 }
                 InspectorPanel.LINKS -> {
-                    if (note.links.isEmpty()) {
+                    if (note == null) {
+                        item { Text("Open or create a note to view outgoing links.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    } else if (note.links.isEmpty()) {
                         item { Text("No outgoing links in this note.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     } else {
                         items(note.links) { link ->
@@ -1499,19 +1504,25 @@ private fun RightSidebarContent(
                     }
                 }
                 InspectorPanel.INFO -> {
-                    item { MetadataLine("Path", note.path) }
-                    item { MetadataLine("Words", note.words.toString()) }
-                    item { MetadataLine("Characters", note.chars.toString()) }
-                    items(note.tags) { tag ->
-                        Text(
-                            text = tag,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSearchTag(tag) }
-                                .padding(vertical = 4.dp),
-                        )
+                    if (note == null) {
+                        item { MetadataLine("Vault", vaultInfo.name) }
+                        item { MetadataLine("Files", vaultInfo.fileCount.toString()) }
+                        item { MetadataLine("Notes", vaultInfo.noteCount.toString()) }
+                    } else {
+                        item { MetadataLine("Path", note.path) }
+                        item { MetadataLine("Words", note.words.toString()) }
+                        item { MetadataLine("Characters", note.chars.toString()) }
+                        items(note.tags) { tag ->
+                            Text(
+                                text = tag,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSearchTag(tag) }
+                                    .padding(vertical = 4.dp),
+                            )
+                        }
                     }
                 }
             }

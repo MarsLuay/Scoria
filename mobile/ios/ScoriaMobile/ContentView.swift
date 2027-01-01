@@ -352,7 +352,7 @@ private struct VaultWorkspaceShell: View {
         GeometryReader { proxy in
             let drawerWidth = min(330, max(270, proxy.size.width * 0.82))
             let baseOffset: CGFloat = store.isDrawerOpen ? drawerWidth : (store.isRightDrawerOpen ? -drawerWidth : 0)
-            let minOffset: CGFloat = (store.activeNote != nil || store.isRightDrawerOpen) ? -drawerWidth : 0
+            let minOffset: CGFloat = -drawerWidth
             let maxOffset: CGFloat = drawerWidth
             let offsetX = min(maxOffset, max(minOffset, baseOffset + (isDraggingSidebar ? dragTranslation : 0)))
             let progress = min(1, abs(offsetX) / drawerWidth)
@@ -444,13 +444,13 @@ private struct VaultWorkspaceShell: View {
                     }
                 }
 
-                if (offsetX < -0.5 || store.isRightDrawerOpen), let note = store.activeNote {
+                if offsetX < -0.5 || store.isRightDrawerOpen {
                     HStack(spacing: 0) {
                         Spacer(minLength: 0)
 
                         RightSideInspectorDrawer(
                             store: store,
-                            note: note,
+                            note: store.activeNote,
                             onClose: {
                                 withAnimation(springAnim) {
                                     store.isRightDrawerOpen = false
@@ -487,7 +487,7 @@ private struct VaultWorkspaceShell: View {
                                 store.isRightDrawerOpen = false
                                 store.isDrawerOpen = true
                                 dismissKeyboard()
-                            } else if (currentOffset < -drawerWidth * 0.32 || projected < -drawerWidth * 0.45), store.activeNote != nil {
+                            } else if currentOffset < -drawerWidth * 0.32 || projected < -drawerWidth * 0.45 {
                                 store.openRightSideView(store.inspectorPanel)
                                 dismissKeyboard()
                             }
@@ -730,7 +730,6 @@ private struct TopReaderHeader: View {
                     .font(.title3)
                     .frame(width: 34, height: 34)
             }
-            .disabled(store.activeNote == nil)
             .accessibilityLabel("Toggle right sidebar")
         }
         .padding(.horizontal, 12)
