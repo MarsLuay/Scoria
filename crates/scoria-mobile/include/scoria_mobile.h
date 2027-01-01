@@ -51,6 +51,11 @@ char *scoria_mobile_quick_switch_json(
     const char *query_utf8,
     size_t max_results
 );
+char *scoria_mobile_commands_json(
+    const ScoriaMobileVault *vault,
+    const char *query_utf8,
+    size_t max_results
+);
 
 char *scoria_mobile_editor_open_json(ScoriaMobileVault *vault, const char *rel_path_utf8);
 char *scoria_mobile_editor_sync_json(

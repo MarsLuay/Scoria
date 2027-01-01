@@ -4,7 +4,7 @@ struct ContentView: View {
     @ObservedObject var store: VaultStore
     @State private var showingFolderPicker = false
     @State private var showingTabsSheet = false
-    @State private var showingInspectorSheet = false
+    @State private var newNoteTitle = ""
 
     var body: some View {
         Group {
@@ -13,7 +13,6 @@ struct ContentView: View {
                     store: store,
                     info: info,
                     showingTabsSheet: $showingTabsSheet,
-                    showingInspectorSheet: $showingInspectorSheet,
                     onPickAnotherVault: { showingFolderPicker = true }
                 )
             } else {
@@ -41,24 +40,24 @@ struct ContentView: View {
         .sheet(isPresented: $showingTabsSheet) {
             TabsSwitcherSheet(store: store, isPresented: $showingTabsSheet)
         }
-        .sheet(isPresented: $showingInspectorSheet) {
-            if let note = store.activeNote {
-                NoteInspectorSheet(
-                    note: note,
-                    onJumpToHeading: { heading in
-                        showingInspectorSheet = false
-                        store.pendingHeadingScroll = heading
-                    },
-                    onOpenNoteLink: { linktext in
-                        showingInspectorSheet = false
-                        store.openInternalLink(linktext)
-                    },
-                    onOpenSourceNote: { path in
-                        showingInspectorSheet = false
-                        store.openNote(at: path)
-                    }
-                )
+        .sheet(isPresented: $store.showingQuickSwitcher) {
+            QuickSwitcherSheet(store: store)
+        }
+        .sheet(isPresented: $store.showingCommandPalette) {
+            CommandPaletteSheet(store: store)
+        }
+        .alert("New Note", isPresented: $store.showingNewNotePrompt) {
+            TextField("Note title or path", text: $newNoteTitle)
+            Button("Cancel", role: .cancel) {
+                newNoteTitle = ""
             }
+            Button("Create") {
+                let title = newNoteTitle
+                newNoteTitle = ""
+                store.createAndOpenNote(rawTitle: title)
+            }
+        } message: {
+            Text("Creates a new Markdown file in the vault.")
         }
     }
 }
@@ -80,7 +79,7 @@ private struct WelcomeVaultView: View {
                     Text("Scoria")
                         .font(.largeTitle.weight(.bold))
 
-                    Text("Open an existing Obsidian or Scoria vault folder from Files to browse and read notes.")
+                    Text("Open an existing Obsidian or Scoria vault folder from Files to browse, read, search, and edit notes.")
                         .font(.body)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -135,7 +134,6 @@ private struct VaultWorkspaceShell: View {
     @ObservedObject var store: VaultStore
     let info: VaultInfo
     @Binding var showingTabsSheet: Bool
-    @Binding var showingInspectorSheet: Bool
     let onPickAnotherVault: () -> Void
 
     @State private var expandedFolders: Set<String> = []
@@ -144,12 +142,16 @@ private struct VaultWorkspaceShell: View {
         GeometryReader { proxy in
             let drawerWidth = min(330, max(270, proxy.size.width * 0.82))
 
-            ZStack(alignment: .leading) {
+            ZStack {
                 VStack(spacing: 0) {
                     TopReaderHeader(
                         store: store,
                         info: info,
-                        onOpenInspector: { showingInspectorSheet = true }
+                        onOpenInspector: {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                store.openRightSideView(store.inspectorPanel)
+                            }
+                        }
                     )
 
                     if let errorMessage = store.errorMessage {
@@ -170,13 +172,9 @@ private struct VaultWorkspaceShell: View {
 
                     BottomMobileNavBar(
                         store: store,
-                        onToggleDrawer: {
-                            withAnimation(.easeInOut(duration: 0.22)) {
-                                store.isDrawerOpen.toggle()
-                            }
-                        },
+                        onQuickSwitch: { store.openQuickSwitcher() },
                         onShowTabs: { showingTabsSheet = true },
-                        onShowInspector: { showingInspectorSheet = true }
+                        onShowCommands: { store.openCommandPalette() }
                     )
                 }
 
@@ -190,26 +188,59 @@ private struct VaultWorkspaceShell: View {
                         }
                         .transition(.opacity)
 
-                    NavigationDrawerView(
-                        store: store,
-                        info: info,
-                        expandedFolders: $expandedFolders,
-                        onPickAnotherVault: {
-                            withAnimation(.easeInOut(duration: 0.22)) {
-                                store.isDrawerOpen = false
+                    HStack(spacing: 0) {
+                        NavigationDrawerView(
+                            store: store,
+                            info: info,
+                            expandedFolders: $expandedFolders,
+                            onPickAnotherVault: {
+                                withAnimation(.easeInOut(duration: 0.22)) {
+                                    store.isDrawerOpen = false
+                                }
+                                onPickAnotherVault()
+                            },
+                            onCloseDrawer: {
+                                withAnimation(.easeInOut(duration: 0.22)) {
+                                    store.isDrawerOpen = false
+                                }
                             }
-                            onPickAnotherVault()
-                        },
-                        onCloseDrawer: {
+                        )
+                        .frame(width: drawerWidth)
+                        .background(Color(.systemBackground))
+                        .shadow(color: .black.opacity(0.18), radius: 14, x: 4, y: 0)
+
+                        Spacer()
+                    }
+                    .transition(.move(edge: .leading))
+                }
+
+                if store.isRightDrawerOpen, let note = store.activeNote {
+                    Color.black.opacity(0.32)
+                        .ignoresSafeArea()
+                        .onTapGesture {
                             withAnimation(.easeInOut(duration: 0.22)) {
-                                store.isDrawerOpen = false
+                                store.isRightDrawerOpen = false
                             }
                         }
-                    )
-                    .frame(width: drawerWidth)
-                    .background(Color(.systemBackground))
-                    .shadow(color: .black.opacity(0.18), radius: 14, x: 4, y: 0)
-                    .transition(.move(edge: .leading))
+                        .transition(.opacity)
+
+                    HStack(spacing: 0) {
+                        Spacer()
+
+                        RightSideInspectorDrawer(
+                            store: store,
+                            note: note,
+                            onClose: {
+                                withAnimation(.easeInOut(duration: 0.22)) {
+                                    store.isRightDrawerOpen = false
+                                }
+                            }
+                        )
+                        .frame(width: drawerWidth)
+                        .background(Color(.systemBackground))
+                        .shadow(color: .black.opacity(0.18), radius: 14, x: -4, y: 0)
+                    }
+                    .transition(.move(edge: .trailing))
                 }
             }
         }
@@ -222,9 +253,10 @@ private struct TopReaderHeader: View {
     let onOpenInspector: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Button {
                 withAnimation(.easeInOut(duration: 0.22)) {
+                    store.isRightDrawerOpen = false
                     store.isDrawerOpen.toggle()
                 }
             } label: {
@@ -277,12 +309,12 @@ private struct TopReaderHeader: View {
             .accessibilityLabel(store.isEditing ? "Switch to reading view" : "Edit note")
 
             Button(action: onOpenInspector) {
-                Image(systemName: "list.bullet.indent")
+                Image(systemName: "sidebar.right")
                     .font(.title3)
                     .frame(width: 34, height: 34)
             }
             .disabled(store.activeNote == nil)
-            .accessibilityLabel("Outline and links")
+            .accessibilityLabel("Side views: outline, backlinks, links")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -312,10 +344,7 @@ private struct ReaderBodyPane: View {
                     store.openInternalLink(linktext)
                 },
                 onSelectTag: { tag in
-                    store.searchText = tag.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
-                    withAnimation(.easeInOut(duration: 0.22)) {
-                        store.isDrawerOpen = true
-                    }
+                    store.openSearchDrawer(initialQuery: "tag:\(tag)")
                 },
                 onConsumedPendingHeading: {
                     store.pendingHeadingScroll = nil
@@ -330,13 +359,19 @@ private struct ReaderBodyPane: View {
                     .foregroundStyle(.secondary)
                 Text("No note open")
                     .font(.title3.weight(.semibold))
-                Text("Open the vault drawer to pick a Markdown note to read.")
+                Text("Open the vault drawer or Quick Switcher to pick or create a Markdown note.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 280)
-                Button("Open Vault Drawer", action: onOpenDrawer)
+                HStack(spacing: 12) {
+                    Button("Files", action: onOpenDrawer)
+                        .buttonStyle(.bordered)
+                    Button("Quick Switcher") {
+                        store.openQuickSwitcher()
+                    }
                     .buttonStyle(.borderedProminent)
+                }
                 Spacer()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -346,9 +381,9 @@ private struct ReaderBodyPane: View {
 
 private struct BottomMobileNavBar: View {
     @ObservedObject var store: VaultStore
-    let onToggleDrawer: () -> Void
+    let onQuickSwitch: () -> Void
     let onShowTabs: () -> Void
-    let onShowInspector: () -> Void
+    let onShowCommands: () -> Void
 
     var body: some View {
         HStack {
@@ -374,11 +409,11 @@ private struct BottomMobileNavBar: View {
 
             Spacer()
 
-            Button(action: onToggleDrawer) {
-                Image(systemName: "folder")
+            Button(action: onQuickSwitch) {
+                Image(systemName: "magnifyingglass")
                     .frame(width: 44, height: 36)
             }
-            .accessibilityLabel("Files")
+            .accessibilityLabel("Quick Switcher")
 
             Spacer()
 
@@ -396,12 +431,11 @@ private struct BottomMobileNavBar: View {
 
             Spacer()
 
-            Button(action: onShowInspector) {
-                Image(systemName: "list.bullet.rectangle")
+            Button(action: onShowCommands) {
+                Image(systemName: "command")
                     .frame(width: 44, height: 36)
             }
-            .disabled(store.activeNote == nil)
-            .accessibilityLabel("Note outline and backlinks")
+            .accessibilityLabel("Command Palette")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
@@ -419,7 +453,7 @@ private struct NavigationDrawerView: View {
     let onPickAnotherVault: () -> Void
     let onCloseDrawer: () -> Void
 
-    private var isSearching: Bool {
+    private var isSearchingFiles: Bool {
         !store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -435,6 +469,14 @@ private struct NavigationDrawerView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button {
+                    store.showingNewNotePrompt = true
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                        .font(.body)
+                }
+                .accessibilityLabel("New note")
+
                 Menu {
                     Button(action: onPickAnotherVault) {
                         Label("Open Another Vault...", systemImage: "folder.badge.plus")
@@ -464,54 +506,69 @@ private struct NavigationDrawerView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
 
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("Filter files and folders", text: $store.searchText)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                if !store.searchText.isEmpty {
-                    Button {
-                        store.searchText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
+            Picker("Left Drawer", selection: $store.drawerTab) {
+                ForEach(DrawerTab.allCases) { tab in
+                    Text(tab.rawValue).tag(tab)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+            .pickerStyle(.segmented)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
 
-            Divider()
-
-            List {
-                if isSearching {
-                    SearchResultsSections(
-                        folders: store.filteredFolders,
-                        files: store.filteredFiles,
-                        activePath: store.activeNote?.path,
-                        onSelectFile: { store.openFileEntry($0) }
-                    )
-                } else if store.treeNodes.isEmpty {
-                    Text("This vault has no visible folders or files.")
+            switch store.drawerTab {
+            case .files:
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
-                } else {
-                    ForEach(store.treeNodes) { node in
-                        VaultTreeRow(
-                            node: node,
-                            expandedFolders: $expandedFolders,
+                    TextField("Filter file names", text: $store.searchText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if !store.searchText.isEmpty {
+                        Button {
+                            store.searchText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+
+                Divider()
+
+                List {
+                    if isSearchingFiles {
+                        SearchResultsSections(
+                            folders: store.filteredFolders,
+                            files: store.filteredFiles,
                             activePath: store.activeNote?.path,
                             onSelectFile: { store.openFileEntry($0) }
                         )
+                    } else if store.treeNodes.isEmpty {
+                        Text("This vault has no visible folders or files.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(store.treeNodes) { node in
+                            VaultTreeRow(
+                                node: node,
+                                expandedFolders: $expandedFolders,
+                                activePath: store.activeNote?.path,
+                                onSelectFile: { store.openFileEntry($0) }
+                            )
+                        }
                     }
                 }
-            }
-            .listStyle(.plain)
-            .refreshable {
-                store.refresh()
+                .listStyle(.plain)
+                .refreshable {
+                    store.refresh()
+                }
+
+            case .search:
+                DrawerSearchView(store: store)
             }
         }
     }
@@ -565,137 +622,13 @@ private struct TabsSwitcherSheet: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         isPresented = false
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            store.isDrawerOpen = true
-                        }
+                        store.openQuickSwitcher()
                     } label: {
-                        Label("Pick Note", systemImage: "plus")
+                        Label("New Tab", systemImage: "plus")
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { isPresented = false }
-                }
-            }
-        }
-    }
-}
-
-private struct NoteInspectorSheet: View {
-    enum Panel: String, CaseIterable, Identifiable {
-        case outline = "Outline"
-        case backlinks = "Backlinks"
-        case links = "Links"
-        case info = "Info"
-
-        var id: String { rawValue }
-    }
-
-    let note: NoteView
-    let onJumpToHeading: (String) -> Void
-    let onOpenNoteLink: (String) -> Void
-    let onOpenSourceNote: (String) -> Void
-
-    @State private var panel: Panel = .outline
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                Picker("Inspector", selection: $panel) {
-                    ForEach(Panel.allCases) { item in
-                        Text(item.rawValue).tag(item)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding()
-
-                List {
-                    switch panel {
-                    case .outline:
-                        if note.headings.isEmpty {
-                            Text("No headings in this note.")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(note.headings) { heading in
-                                Button {
-                                    onJumpToHeading(heading.heading)
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        Text("H\(heading.level)")
-                                            .font(.caption.monospaced())
-                                            .foregroundStyle(Color.accentColor)
-                                        Text(heading.heading)
-                                            .foregroundStyle(.primary)
-                                            .padding(.leading, CGFloat(max(0, Int(heading.level) - 1) * 10))
-                                    }
-                                }
-                            }
-                        }
-
-                    case .backlinks:
-                        if note.backlinks.isEmpty {
-                            Text("No backlinks point to this note.")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(note.backlinks) { backlink in
-                                Button {
-                                    onOpenSourceNote(backlink.source)
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(MarkdownDocumentHTML.displayTitle(for: backlink.source))
-                                            .font(.body.weight(.medium))
-                                            .foregroundStyle(.primary)
-                                        Text("\(backlink.source):\(backlink.line + 1) · \(backlink.original)")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
-
-                    case .links:
-                        if note.links.isEmpty {
-                            Text("No outgoing links in this note.")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(note.links) { link in
-                                Button {
-                                    onOpenNoteLink(link.link)
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(link.displayText ?? link.link)
-                                            .foregroundStyle(link.resolvedPath != nil ? Color.accentColor : .secondary)
-                                        Text(link.resolvedPath ?? "Unresolved link")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
-
-                    case .info:
-                        Section("Stats") {
-                            LabeledContent("Path", value: note.path)
-                            LabeledContent("Words", value: "\(note.words)")
-                            LabeledContent("Characters", value: "\(note.chars)")
-                        }
-                        if !note.tags.isEmpty {
-                            Section("Tags") {
-                                ForEach(note.tags, id: \.self) { tag in
-                                    Text(tag)
-                                        .font(.body.monospaced())
-                                }
-                            }
-                        }
-                    }
-                }
-                .listStyle(.insetGrouped)
-            }
-            .navigationTitle(MarkdownDocumentHTML.displayTitle(for: note.path))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
                 }
             }
         }

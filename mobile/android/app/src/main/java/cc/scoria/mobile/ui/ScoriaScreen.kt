@@ -39,10 +39,12 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.KeyboardCommandKey
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
@@ -50,8 +52,6 @@ import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
@@ -76,7 +76,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -91,7 +90,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cc.scoria.mobile.CommandItem
+import cc.scoria.mobile.DrawerTab
 import cc.scoria.mobile.FileEntry
+import cc.scoria.mobile.InspectorPanel
 import cc.scoria.mobile.MarkdownHtmlBuilder
 import cc.scoria.mobile.NoteTab
 import cc.scoria.mobile.NoteView
@@ -108,7 +110,9 @@ fun ScoriaAppScreen(
     onReopenLastVault: () -> Unit,
     onRefresh: () -> Unit,
     onCloseVault: () -> Unit,
+    onSelectDrawerTab: (DrawerTab) -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onVaultSearchQueryChange: (String) -> Unit,
     onToggleFolder: (String) -> Unit,
     onOpenFileEntry: (FileEntry) -> Unit,
     onSelectFile: (FileEntry?) -> Unit,
@@ -124,6 +128,18 @@ fun ScoriaAppScreen(
     onSaveEdit: () -> Unit,
     onSyncEditorInput: (String, Int, Int) -> Unit,
     onRunEditorAction: (String) -> Unit,
+    onOpenQuickSwitcher: () -> Unit,
+    onDismissQuickSwitcher: () -> Unit,
+    onQuickSwitchQueryChange: (String) -> Unit,
+    onOpenCommandPalette: () -> Unit,
+    onDismissCommandPalette: () -> Unit,
+    onCommandQueryChange: (String) -> Unit,
+    onExecuteCommand: (CommandItem, () -> Unit) -> Unit,
+    onOpenInspector: (InspectorPanel) -> Unit,
+    onDismissInspector: () -> Unit,
+    onSelectInspectorPanel: (InspectorPanel) -> Unit,
+    onShowNewNoteDialog: (Boolean) -> Unit,
+    onCreateNote: (String) -> Unit,
 ) {
     val info = state.sessionInfo
     if (info == null) {
@@ -139,9 +155,12 @@ fun ScoriaAppScreen(
             onPickAnotherVault = onPickVault,
             onRefresh = onRefresh,
             onCloseVault = onCloseVault,
+            onSelectDrawerTab = onSelectDrawerTab,
             onSearchQueryChange = onSearchQueryChange,
+            onVaultSearchQueryChange = onVaultSearchQueryChange,
             onToggleFolder = onToggleFolder,
             onOpenFileEntry = onOpenFileEntry,
+            onSelectFile = onSelectFile,
             onOpenInternalLink = onOpenInternalLink,
             onOpenNoteAtPath = onOpenNoteAtPath,
             onSwitchTab = onSwitchTab,
@@ -154,6 +173,18 @@ fun ScoriaAppScreen(
             onSaveEdit = onSaveEdit,
             onSyncEditorInput = onSyncEditorInput,
             onRunEditorAction = onRunEditorAction,
+            onOpenQuickSwitcher = onOpenQuickSwitcher,
+            onDismissQuickSwitcher = onDismissQuickSwitcher,
+            onQuickSwitchQueryChange = onQuickSwitchQueryChange,
+            onOpenCommandPalette = onOpenCommandPalette,
+            onDismissCommandPalette = onDismissCommandPalette,
+            onCommandQueryChange = onCommandQueryChange,
+            onExecuteCommand = onExecuteCommand,
+            onOpenInspector = onOpenInspector,
+            onDismissInspector = onDismissInspector,
+            onSelectInspectorPanel = onSelectInspectorPanel,
+            onShowNewNoteDialog = onShowNewNoteDialog,
+            onCreateNote = onCreateNote,
         )
     }
 
@@ -200,7 +231,7 @@ private fun WelcomeVaultScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Open an existing Obsidian or Scoria vault folder using Android Storage Access Framework to browse and read notes.",
+                    text = "Open an existing Obsidian or Scoria vault folder using Android Storage Access Framework to browse, read, search, and edit notes.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -257,9 +288,12 @@ private fun VaultWorkspaceShell(
     onPickAnotherVault: () -> Unit,
     onRefresh: () -> Unit,
     onCloseVault: () -> Unit,
+    onSelectDrawerTab: (DrawerTab) -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onVaultSearchQueryChange: (String) -> Unit,
     onToggleFolder: (String) -> Unit,
     onOpenFileEntry: (FileEntry) -> Unit,
+    onSelectFile: (FileEntry?) -> Unit,
     onOpenInternalLink: (String) -> Unit,
     onOpenNoteAtPath: (String) -> Unit,
     onSwitchTab: (String) -> Unit,
@@ -272,13 +306,24 @@ private fun VaultWorkspaceShell(
     onSaveEdit: () -> Unit,
     onSyncEditorInput: (String, Int, Int) -> Unit,
     onRunEditorAction: (String) -> Unit,
+    onOpenQuickSwitcher: () -> Unit,
+    onDismissQuickSwitcher: () -> Unit,
+    onQuickSwitchQueryChange: (String) -> Unit,
+    onOpenCommandPalette: () -> Unit,
+    onDismissCommandPalette: () -> Unit,
+    onCommandQueryChange: (String) -> Unit,
+    onExecuteCommand: (CommandItem, () -> Unit) -> Unit,
+    onOpenInspector: (InspectorPanel) -> Unit,
+    onDismissInspector: () -> Unit,
+    onSelectInspectorPanel: (InspectorPanel) -> Unit,
+    onShowNewNoteDialog: (Boolean) -> Unit,
+    onCreateNote: (String) -> Unit,
 ) {
     val drawerState = rememberDrawerState(
         initialValue = if (state.activeNote == null) DrawerValue.Open else DrawerValue.Closed,
     )
     val scope = rememberCoroutineScope()
     var showTabsSheet by remember { mutableStateOf(false) }
-    var showInspectorSheet by remember { mutableStateOf(false) }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -294,13 +339,23 @@ private fun VaultWorkspaceShell(
                     },
                     onRefresh = onRefresh,
                     onCloseVault = onCloseVault,
+                    onNewNote = {
+                        scope.launch { drawerState.close() }
+                        onShowNewNoteDialog(true)
+                    },
+                    onSelectDrawerTab = onSelectDrawerTab,
                     onSearchQueryChange = onSearchQueryChange,
+                    onVaultSearchQueryChange = onVaultSearchQueryChange,
                     onToggleFolder = onToggleFolder,
                     onOpenFileEntry = { entry ->
                         onOpenFileEntry(entry)
                         if (entry.kind == "markdown") {
                             scope.launch { drawerState.close() }
                         }
+                    },
+                    onOpenNotePath = { path ->
+                        onOpenNoteAtPath(path)
+                        scope.launch { drawerState.close() }
                     },
                 )
             }
@@ -354,10 +409,10 @@ private fun VaultWorkspaceShell(
                             )
                         }
                         IconButton(
-                            onClick = { showInspectorSheet = true },
+                            onClick = { onOpenInspector(state.inspectorPanel) },
                             enabled = state.activeNote != null,
                         ) {
-                            Icon(Icons.Outlined.FormatListBulleted, contentDescription = "Outline and links")
+                            Icon(Icons.Outlined.FormatListBulleted, contentDescription = "Side views")
                         }
                     },
                 )
@@ -367,12 +422,11 @@ private fun VaultWorkspaceShell(
                     canGoBack = state.activeTab?.canGoBack == true,
                     canGoForward = state.activeTab?.canGoForward == true,
                     tabCount = maxOf(state.tabs.size, 1),
-                    hasActiveNote = state.activeNote != null,
                     onGoBack = onGoBack,
                     onGoForward = onGoForward,
-                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onQuickSwitch = onOpenQuickSwitcher,
                     onOpenTabs = { showTabsSheet = true },
-                    onOpenInspector = { showInspectorSheet = true },
+                    onOpenCommandPalette = onOpenCommandPalette,
                 )
             },
         ) { innerPadding ->
@@ -412,7 +466,8 @@ private fun VaultWorkspaceShell(
                         pendingHeading = state.pendingHeadingScroll,
                         onOpenInternalLink = onOpenInternalLink,
                         onSelectTag = { tag ->
-                            onSearchQueryChange(tag.trimStart('#'))
+                            onSelectDrawerTab(DrawerTab.SEARCH)
+                            onVaultSearchQueryChange("tag:$tag")
                             scope.launch { drawerState.open() }
                         },
                         onConsumedPendingHeading = onConsumedPendingHeading,
@@ -434,13 +489,18 @@ private fun VaultWorkspaceShell(
                         Text("No note open", style = MaterialTheme.typography.titleMedium)
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Open the vault drawer to pick a Markdown note to read.",
+                            text = "Open the vault drawer or Quick Switcher to pick or create a note.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(modifier = Modifier.height(16.dp))
-                        Button(onClick = { scope.launch { drawerState.open() } }) {
-                            Text("Open Vault Drawer")
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(onClick = { scope.launch { drawerState.open() } }) {
+                                Text("Files")
+                            }
+                            Button(onClick = onOpenQuickSwitcher) {
+                                Text("Quick Switcher")
+                            }
                         }
                     }
                 }
@@ -459,29 +519,71 @@ private fun VaultWorkspaceShell(
             onCloseTab = onCloseTab,
             onPickNote = {
                 showTabsSheet = false
-                scope.launch { drawerState.open() }
+                onOpenQuickSwitcher()
             },
             onDismiss = { showTabsSheet = false },
         )
     }
 
-    if (showInspectorSheet) {
+    if (state.showingQuickSwitcher) {
+        QuickSwitcherBottomSheet(
+            query = state.quickSwitchQuery,
+            hits = state.quickSwitchHits,
+            allFiles = state.listing?.files.orEmpty(),
+            onQueryChange = onQuickSwitchQueryChange,
+            onOpenNote = onOpenNoteAtPath,
+            onSelectNonMarkdown = { onSelectFile(it) },
+            onCreateNote = onCreateNote,
+            onDismiss = onDismissQuickSwitcher,
+        )
+    }
+
+    if (state.showingCommandPalette) {
+        CommandPaletteBottomSheet(
+            query = state.commandQuery,
+            items = state.commandItems,
+            onQueryChange = onCommandQueryChange,
+            onExecuteCommand = { cmd ->
+                onExecuteCommand(cmd) {
+                    scope.launch { drawerState.open() }
+                }
+            },
+            onDismiss = onDismissCommandPalette,
+        )
+    }
+
+    if (state.showingNewNoteDialog) {
+        NewNoteAlertDialog(
+            onCreate = onCreateNote,
+            onDismiss = { onShowNewNoteDialog(false) },
+        )
+    }
+
+    if (state.showingInspectorSheet) {
         state.activeNote?.let { note ->
             NoteInspectorBottomSheet(
                 note = note,
+                selectedPanel = state.inspectorPanel,
+                onSelectPanel = onSelectInspectorPanel,
                 onJumpToHeading = { heading ->
-                    showInspectorSheet = false
+                    onDismissInspector()
                     onJumpToHeading(heading)
                 },
                 onOpenInternalLink = { link ->
-                    showInspectorSheet = false
+                    onDismissInspector()
                     onOpenInternalLink(link)
                 },
                 onOpenSourceNote = { path ->
-                    showInspectorSheet = false
+                    onDismissInspector()
                     onOpenNoteAtPath(path)
                 },
-                onDismiss = { showInspectorSheet = false },
+                onSearchTag = { tag ->
+                    onDismissInspector()
+                    onSelectDrawerTab(DrawerTab.SEARCH)
+                    onVaultSearchQueryChange("tag:$tag")
+                    scope.launch { drawerState.open() }
+                },
+                onDismiss = onDismissInspector,
             )
         }
     }
@@ -492,12 +594,11 @@ private fun BottomNavigationStrip(
     canGoBack: Boolean,
     canGoForward: Boolean,
     tabCount: Int,
-    hasActiveNote: Boolean,
     onGoBack: () -> Unit,
     onGoForward: () -> Unit,
-    onOpenDrawer: () -> Unit,
+    onQuickSwitch: () -> Unit,
     onOpenTabs: () -> Unit,
-    onOpenInspector: () -> Unit,
+    onOpenCommandPalette: () -> Unit,
 ) {
     Surface(tonalElevation = 2.dp) {
         Column {
@@ -515,8 +616,8 @@ private fun BottomNavigationStrip(
                 IconButton(onClick = onGoForward, enabled = canGoForward) {
                     Icon(Icons.Outlined.ChevronRight, contentDescription = "Forward")
                 }
-                IconButton(onClick = onOpenDrawer) {
-                    Icon(Icons.Outlined.Folder, contentDescription = "Files")
+                IconButton(onClick = onQuickSwitch) {
+                    Icon(Icons.Outlined.Search, contentDescription = "Quick Switcher")
                 }
                 IconButton(onClick = onOpenTabs) {
                     Surface(
@@ -533,14 +634,15 @@ private fun BottomNavigationStrip(
                         }
                     }
                 }
-                IconButton(onClick = onOpenInspector, enabled = hasActiveNote) {
-                    Icon(Icons.Outlined.FormatListBulleted, contentDescription = "Outline")
+                IconButton(onClick = onOpenCommandPalette) {
+                    Icon(Icons.Outlined.KeyboardCommandKey, contentDescription = "Command Palette")
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VaultDrawerContent(
     state: VaultUiState,
@@ -548,9 +650,13 @@ private fun VaultDrawerContent(
     onPickAnotherVault: () -> Unit,
     onRefresh: () -> Unit,
     onCloseVault: () -> Unit,
+    onNewNote: () -> Unit,
+    onSelectDrawerTab: (DrawerTab) -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onVaultSearchQueryChange: (String) -> Unit,
     onToggleFolder: (String) -> Unit,
     onOpenFileEntry: (FileEntry) -> Unit,
+    onOpenNotePath: (String) -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -574,6 +680,9 @@ private fun VaultDrawerContent(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            IconButton(onClick = onNewNote) {
+                Icon(Icons.Outlined.NoteAdd, contentDescription = "New note")
             }
             Box {
                 IconButton(onClick = { menuExpanded = true }) {
@@ -612,86 +721,109 @@ private fun VaultDrawerContent(
             }
         }
 
-        OutlinedTextField(
-            value = state.searchQuery,
-            onValueChange = onSearchQueryChange,
-            placeholder = { Text("Filter files and folders") },
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-            trailingIcon = {
-                if (state.searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchQueryChange("") }) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Clear filter")
-                    }
-                }
-            },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-        )
+        SecondaryTabRow(selectedTabIndex = state.drawerTab.ordinal) {
+            DrawerTab.entries.forEach { tab ->
+                Tab(
+                    selected = state.drawerTab == tab,
+                    onClick = { onSelectDrawerTab(tab) },
+                    text = { Text(tab.label) },
+                )
+            }
+        }
 
-        HorizontalDivider(modifier = Modifier.padding(top = 4.dp))
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 24.dp),
-        ) {
-            if (state.isSearching) {
-                val folders = state.filteredFolders
-                val files = state.filteredFiles
-                if (folders.isNotEmpty()) {
-                    item(key = "matching-folders-header") {
-                        SectionHeader("Matching Folders (${folders.size})")
-                    }
-                    items(folders, key = { "search-folder:$it" }) { folder ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                        ) {
-                            Icon(Icons.Outlined.Folder, contentDescription = null)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(folder, style = MaterialTheme.typography.bodyMedium)
+        when (state.drawerTab) {
+            DrawerTab.FILES -> {
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    placeholder = { Text("Filter file names") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (state.searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onSearchQueryChange("") }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Clear filter")
+                            }
                         }
-                    }
-                }
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
 
-                item(key = "matching-files-header") {
-                    SectionHeader("Matching Files (${files.size})")
-                }
-                items(files, key = { "search-file:${it.path}" }) { entry ->
-                    FileRow(
-                        entry = entry,
-                        subtitle = entry.parentFolder.ifEmpty { "/" },
-                        depth = 0,
-                        isSelected = entry.path == state.activeNote?.path,
-                        onClick = { onOpenFileEntry(entry) },
-                    )
-                }
-            } else {
-                val visibleRows = flattenVisibleTree(state.treeNodes, state.expandedFolders, depth = 0)
-                items(visibleRows, key = { it.node.id }) { row ->
-                    when (val node = row.node) {
-                        is VaultTreeNode.FolderNode -> {
-                            FolderRow(
-                                folder = node,
-                                depth = row.depth,
-                                expanded = node.path in state.expandedFolders,
-                                onToggle = { onToggleFolder(node.path) },
-                            )
+                HorizontalDivider(modifier = Modifier.padding(top = 4.dp))
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                ) {
+                    if (state.isSearching) {
+                        val folders = state.filteredFolders
+                        val files = state.filteredFiles
+                        if (folders.isNotEmpty()) {
+                            item(key = "matching-folders-header") {
+                                SectionHeader("Matching Folders (${folders.size})")
+                            }
+                            items(folders, key = { "search-folder:$it" }) { folder ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Folder, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(folder, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
                         }
-                        is VaultTreeNode.FileNode -> {
+
+                        item(key = "matching-files-header") {
+                            SectionHeader("Matching Files (${files.size})")
+                        }
+                        items(files, key = { "search-file:${it.path}" }) { entry ->
                             FileRow(
-                                entry = node.entry,
-                                subtitle = null,
-                                depth = row.depth,
-                                isSelected = node.entry.path == state.activeNote?.path,
-                                onClick = { onOpenFileEntry(node.entry) },
+                                entry = entry,
+                                subtitle = entry.parentFolder.ifEmpty { "/" },
+                                depth = 0,
+                                isSelected = entry.path == state.activeNote?.path,
+                                onClick = { onOpenFileEntry(entry) },
                             )
+                        }
+                    } else {
+                        val visibleRows = flattenVisibleTree(state.treeNodes, state.expandedFolders, depth = 0)
+                        items(visibleRows, key = { it.node.id }) { row ->
+                            when (val node = row.node) {
+                                is VaultTreeNode.FolderNode -> {
+                                    FolderRow(
+                                        folder = node,
+                                        depth = row.depth,
+                                        expanded = node.path in state.expandedFolders,
+                                        onToggle = { onToggleFolder(node.path) },
+                                    )
+                                }
+                                is VaultTreeNode.FileNode -> {
+                                    FileRow(
+                                        entry = node.entry,
+                                        subtitle = null,
+                                        depth = row.depth,
+                                        isSelected = node.entry.path == state.activeNote?.path,
+                                        onClick = { onOpenFileEntry(node.entry) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+            }
+            DrawerTab.SEARCH -> {
+                DrawerSearchPane(
+                    query = state.vaultSearchQuery,
+                    hits = state.vaultSearchHits,
+                    error = state.vaultSearchError,
+                    onQueryChange = onVaultSearchQueryChange,
+                    onOpenPath = onOpenNotePath,
+                )
             }
         }
     }
@@ -771,14 +903,14 @@ private fun TabsBottomSheet(
 @Composable
 private fun NoteInspectorBottomSheet(
     note: NoteView,
+    selectedPanel: InspectorPanel,
+    onSelectPanel: (InspectorPanel) -> Unit,
     onJumpToHeading: (String) -> Unit,
     onOpenInternalLink: (String) -> Unit,
     onOpenSourceNote: (String) -> Unit,
+    onSearchTag: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
-    val titles = listOf("Outline", "Backlinks", "Links", "Info")
-
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -791,12 +923,12 @@ private fun NoteInspectorBottomSheet(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
             )
-            SecondaryTabRow(selectedTabIndex = selectedTab) {
-                titles.forEachIndexed { index, title ->
+            SecondaryTabRow(selectedTabIndex = selectedPanel.ordinal) {
+                InspectorPanel.entries.forEach { panel ->
                     Tab(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        text = { Text(title) },
+                        selected = selectedPanel == panel,
+                        onClick = { onSelectPanel(panel) },
+                        text = { Text(panel.label) },
                     )
                 }
             }
@@ -807,8 +939,8 @@ private fun NoteInspectorBottomSheet(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                when (selectedTab) {
-                    0 -> {
+                when (selectedPanel) {
+                    InspectorPanel.OUTLINE -> {
                         if (note.headings.isEmpty()) {
                             item { Text("No headings in this note.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         } else {
@@ -831,7 +963,7 @@ private fun NoteInspectorBottomSheet(
                             }
                         }
                     }
-                    1 -> {
+                    InspectorPanel.BACKLINKS -> {
                         if (note.backlinks.isEmpty()) {
                             item { Text("No backlinks point to this note.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         } else {
@@ -852,7 +984,7 @@ private fun NoteInspectorBottomSheet(
                             }
                         }
                     }
-                    2 -> {
+                    InspectorPanel.LINKS -> {
                         if (note.links.isEmpty()) {
                             item { Text("No outgoing links in this note.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         } else {
@@ -876,18 +1008,20 @@ private fun NoteInspectorBottomSheet(
                             }
                         }
                     }
-                    else -> {
+                    InspectorPanel.INFO -> {
                         item { MetadataLine("Path", note.path) }
                         item { MetadataLine("Words", note.words.toString()) }
                         item { MetadataLine("Characters", note.chars.toString()) }
-                        if (note.tags.isNotEmpty()) {
-                            item {
-                                Text(
-                                    text = "Tags: ${note.tags.joinToString(" ")}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                        items(note.tags) { tag ->
+                            Text(
+                                text = tag,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSearchTag(tag) }
+                                    .padding(vertical = 4.dp),
+                            )
                         }
                     }
                 }
@@ -1047,7 +1181,7 @@ private fun FileMetadataBottomSheet(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Markdown notes open directly in the reading view. Rich previews for non-Markdown vault files follow in later incremental PRs.",
+                    text = "Markdown notes open directly in the reading and editing views.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

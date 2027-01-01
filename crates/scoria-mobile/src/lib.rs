@@ -13,13 +13,15 @@ pub use editor::EditorState;
 use editor::MobileEditor;
 
 use scoria_cache::{all_tags, index_markdown, note_properties, LinkResolver, MetadataCache};
-use scoria_formats::config::{AppConfig, AppearanceConfig};
+use scoria_commands::{hotkey_label, CommandRegistry};
+use scoria_formats::config::{AppConfig, AppearanceConfig, CorePlugins, CORE_PLUGINS};
 use scoria_formats::properties::{PropertyType, Value as PropertyValue};
 use scoria_formats::FileKind;
 use scoria_markdown::html::{render_html_with, HtmlOptions};
 use scoria_markdown::{parse_with, Options as ParseOptions};
 use scoria_search::{
-    fuzzy_match_path, match_lines, natural_cmp, ExcludeFilters, Reads, Search, SearchFile, TaskLine,
+    fuzzy_match, fuzzy_match_path, match_lines, natural_cmp, ExcludeFilters, Reads, Search,
+    SearchFile, TaskLine,
 };
 use scoria_text::count::count_note;
 use scoria_vault::{Vault, VaultError};
@@ -178,6 +180,18 @@ pub struct SearchHit {
 pub struct QuickSwitchHit {
     pub path: String,
     pub kind: &'static str,
+    pub score: f64,
+}
+
+/// One command palette entry returned by [`MobileVault::list_commands`].
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct CommandItem {
+    pub id: String,
+    pub name: String,
+    pub icon: Option<&'static str>,
+    pub hotkey: Option<String>,
+    pub pinned: bool,
+    pub executable_on_mobile: bool,
     pub score: f64,
 }
 
@@ -605,6 +619,121 @@ impl MobileVault {
             .map(|(_, _, hit)| hit)
             .collect()
     }
+
+    /// Lists enabled Obsidian commands (respecting `.obsidian/core-plugins.json`,
+    /// `hotkeys.json`, and `command-palette.json` pins), fuzzy-matched on `query`.
+    pub fn list_commands(&self, query: &str, max_results: usize) -> Vec<CommandItem> {
+        let limit = if max_results == 0 { 80 } else { max_results };
+        let mut registry = CommandRegistry::with_known_ids();
+        if let Ok(hotkeys) = self.vault.hotkeys() {
+            registry.apply_overrides(&hotkeys);
+        }
+        let core_plugins = self.vault.core_plugins().ok().flatten();
+        registry.retain_enabled(|plugin_id| {
+            CORE_PLUGINS
+                .iter()
+                .find(|p| p.id == plugin_id)
+                .map(|plugin| CorePlugins::is_enabled_or_default(core_plugins.as_ref(), plugin))
+                .unwrap_or(true)
+        });
+        let pinned_ids = self
+            .vault
+            .command_palette_config()
+            .map(|c| c.pinned)
+            .unwrap_or_default();
+
+        let trimmed = query.trim();
+        let mut scored: Vec<(usize, bool, bool, f64, CommandItem)> = registry
+            .named()
+            .filter_map(|cmd| {
+                let score = if trimmed.is_empty() {
+                    0.0
+                } else {
+                    fuzzy_match(trimmed, &cmd.name)
+                        .map(|m| m.score)
+                        .or_else(|| fuzzy_match(trimmed, &cmd.id).map(|m| m.score * 0.75))?
+                };
+                let pin_rank = pinned_ids
+                    .iter()
+                    .position(|id| id == &cmd.id)
+                    .unwrap_or(usize::MAX);
+                let pinned = pin_rank != usize::MAX;
+                let executable_on_mobile = is_mobile_executable(&cmd.id);
+                let hotkey = cmd.hotkeys.first().map(hotkey_label);
+                Some((
+                    pin_rank,
+                    pinned,
+                    executable_on_mobile,
+                    score,
+                    CommandItem {
+                        id: cmd.id.clone(),
+                        name: cmd.name.clone(),
+                        icon: cmd.icon,
+                        hotkey,
+                        pinned,
+                        executable_on_mobile,
+                        score,
+                    },
+                ))
+            })
+            .collect();
+
+        if trimmed.is_empty() {
+            scored.sort_by(|a, b| {
+                a.0.cmp(&b.0)
+                    .then_with(|| b.2.cmp(&a.2))
+                    .then_with(|| natural_cmp(&a.4.name, &b.4.name))
+            });
+        } else {
+            scored.sort_by(|a, b| {
+                b.3.total_cmp(&a.3)
+                    .then_with(|| b.1.cmp(&a.1))
+                    .then_with(|| b.2.cmp(&a.2))
+                    .then_with(|| natural_cmp(&a.4.name, &b.4.name))
+            });
+        }
+
+        scored.into_iter().take(limit).map(|x| x.4).collect()
+    }
+}
+
+fn is_mobile_executable(id: &str) -> bool {
+    matches!(
+        id,
+        "command-palette:open"
+            | "switcher:open"
+            | "global-search:open"
+            | "file-explorer:new-file"
+            | "outline:open"
+            | "backlink:open"
+            | "outgoing-links:open"
+            | "markdown:toggle-preview"
+            | "editor:save-file"
+            | "app:go-back"
+            | "app:go-forward"
+            | "workspace:new-tab"
+            | "workspace:close"
+            | "editor:undo"
+            | "editor:redo"
+            | "editor:toggle-bold"
+            | "editor:toggle-italics"
+            | "editor:toggle-strikethrough"
+            | "editor:toggle-highlight"
+            | "editor:toggle-code"
+            | "editor:insert-wikilink"
+            | "editor:insert-link"
+            | "editor:insert-embed"
+            | "editor:toggle-checklist-status"
+            | "editor:toggle-bullet-list"
+            | "editor:toggle-numbered-list"
+            | "editor:toggle-blockquote"
+            | "editor:set-heading-1"
+            | "editor:set-heading-2"
+            | "editor:set-heading-3"
+            | "editor:insert-codeblock"
+            | "editor:insert-callout"
+            | "editor:insert-horizontal-rule"
+    )
 }
 
 /// Renders Markdown source directly to Obsidian-compatible HTML without needing
@@ -853,5 +982,33 @@ mod tests {
         mv.save_editor().unwrap();
         let disk_after_undo = std::fs::read_to_string(dir.path().join("Notes/CRLF.md")).unwrap();
         assert_eq!(disk_after_undo, original);
+    }
+
+    #[test]
+    fn commands_respect_core_plugins_and_pins() {
+        let dir = sample_vault();
+        std::fs::write(
+            dir.path().join(".obsidian/core-plugins.json"),
+            r#"{"outline": true, "graph": false}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join(".obsidian/command-palette.json"),
+            r#"{"pinned": ["markdown:toggle-preview"]}"#,
+        )
+        .unwrap();
+
+        let mv = MobileVault::open(dir.path()).unwrap();
+        let all = mv.list_commands("", 200);
+        assert!(all
+            .first()
+            .is_some_and(|c| c.id == "markdown:toggle-preview" && c.pinned));
+        assert!(all
+            .iter()
+            .any(|c| c.id == "outline:open" && c.executable_on_mobile));
+        assert!(!all.iter().any(|c| c.id == "graph:open"));
+
+        let bold_hits = mv.list_commands("toggle bold", 10);
+        assert_eq!(bold_hits[0].id, "editor:toggle-bold");
     }
 }

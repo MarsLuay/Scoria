@@ -223,3 +223,86 @@ Java_cc_scoria_mobile_ScoriaNative_nativeEditorClose(JNIEnv *env, jclass clazz, 
         scoria_mobile_editor_close((ScoriaMobileVault *)(intptr_t)handle);
     }
 }
+
+static jstring run_query_json(
+    JNIEnv *env,
+    jlong handle,
+    jstring query,
+    jint max_results,
+    char *(*fn)(const ScoriaMobileVault *, const char *, size_t)
+) {
+    if (handle == 0 || query == NULL) {
+        return NULL;
+    }
+    const char *c_query = (*env)->GetStringUTFChars(env, query, NULL);
+    if (c_query == NULL) {
+        return NULL;
+    }
+    size_t limit = max_results > 0 ? (size_t)max_results : 0;
+    char *json = fn((const ScoriaMobileVault *)(intptr_t)handle, c_query, limit);
+    (*env)->ReleaseStringUTFChars(env, query, c_query);
+    return take_owned_string(env, json);
+}
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeSearchJson(
+    JNIEnv *env,
+    jclass clazz,
+    jlong handle,
+    jstring query,
+    jint max_results
+) {
+    (void)clazz;
+    return run_query_json(env, handle, query, max_results, scoria_mobile_search_json);
+}
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeQuickSwitchJson(
+    JNIEnv *env,
+    jclass clazz,
+    jlong handle,
+    jstring query,
+    jint max_results
+) {
+    (void)clazz;
+    return run_query_json(env, handle, query, max_results, scoria_mobile_quick_switch_json);
+}
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeCommandsJson(
+    JNIEnv *env,
+    jclass clazz,
+    jlong handle,
+    jstring query,
+    jint max_results
+) {
+    (void)clazz;
+    return run_query_json(env, handle, query, max_results, scoria_mobile_commands_json);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeCreateNote(
+    JNIEnv *env,
+    jclass clazz,
+    jlong handle,
+    jstring rel_path,
+    jstring content
+) {
+    (void)clazz;
+    if (handle == 0 || rel_path == NULL || content == NULL) {
+        return JNI_FALSE;
+    }
+    const char *c_rel = (*env)->GetStringUTFChars(env, rel_path, NULL);
+    if (c_rel == NULL) {
+        return JNI_FALSE;
+    }
+    const char *c_content = (*env)->GetStringUTFChars(env, content, NULL);
+    if (c_content == NULL) {
+        (*env)->ReleaseStringUTFChars(env, rel_path, c_rel);
+        return JNI_FALSE;
+    }
+    bool ok = scoria_mobile_create_note((ScoriaMobileVault *)(intptr_t)handle, c_rel, c_content);
+    (*env)->ReleaseStringUTFChars(env, content, c_content);
+    (*env)->ReleaseStringUTFChars(env, rel_path, c_rel);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}

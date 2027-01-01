@@ -339,6 +339,27 @@ pub unsafe extern "C" fn scoria_mobile_quick_switch_json(
     to_json_c_string(&vault.quick_switch(query, max_results))
 }
 
+/// Lists enabled command palette items and returns JSON (`Vec<CommandItem>`).
+///
+/// # Safety
+/// `vault` must be `NULL` or a live handle from `scoria_mobile_open`;
+/// `query_utf8` must be `NULL` or a valid NUL-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_commands_json(
+    vault: *const MobileVault,
+    query_utf8: *const c_char,
+    max_results: usize,
+) -> *mut c_char {
+    let Some(vault) = vault.as_ref() else {
+        set_last_error("null vault handle");
+        return ptr::null_mut();
+    };
+    let Ok(query) = read_c_str(query_utf8, "query_utf8") else {
+        return ptr::null_mut();
+    };
+    to_json_c_string(&vault.list_commands(query, max_results))
+}
+
 /// Opens a note into the active `scoria-text` editor buffer and returns JSON (`EditorState`).
 ///
 /// # Safety
@@ -495,6 +516,13 @@ mod tests {
             let hits_json = CStr::from_ptr(hits_ptr).to_str().unwrap();
             assert!(hits_json.contains("Notes/Target.md"));
             scoria_mobile_string_free(hits_ptr);
+
+            let cmd_query = CString::new("bold").unwrap();
+            let cmds_ptr = scoria_mobile_commands_json(vault, cmd_query.as_ptr(), 10);
+            assert!(!cmds_ptr.is_null());
+            let cmds_json = CStr::from_ptr(cmds_ptr).to_str().unwrap();
+            assert!(cmds_json.contains("editor:toggle-bold"));
+            scoria_mobile_string_free(cmds_ptr);
 
             let action_c = CString::new("bold").unwrap();
             let ed_open_ptr = scoria_mobile_editor_open_json(vault, note_c.as_ptr());

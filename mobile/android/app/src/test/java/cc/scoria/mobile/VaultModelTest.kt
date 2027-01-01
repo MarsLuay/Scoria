@@ -102,5 +102,18 @@ class VaultModelTest {
         assertTrue(editorState.crlf)
         assertTrue(editorState.bom)
         assertTrue(editorState.dirty)
+
+        val searchJson = """
+            [{"path": "Index.md", "match_count": 1, "lines": [{"offset": 12, "snippet": "See [[Basalt]]", "ranges": [[4, 14]]}]}]
+        """.trimIndent()
+        val searchHits = ScoriaJson.codec.decodeFromString<List<SearchHit>>(searchJson)
+        assertEquals("Index.md", searchHits.first().path)
+
+        val commandJson = """
+            [{"id": "editor:toggle-bold", "name": "Toggle bold", "icon": "lucide-bold", "hotkey": "Ctrl+B", "pinned": true, "executable_on_mobile": true, "score": 1.0}]
+        """.trimIndent()
+        val commands = ScoriaJson.codec.decodeFromString<List<CommandItem>>(commandJson)
+        assertEquals("editor:toggle-bold", commands.first().id)
+        assertTrue(commands.first().pinned)
     }
 }

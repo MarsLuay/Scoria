@@ -173,6 +173,56 @@ struct EditorState: Codable, Equatable {
     }
 }
 
+struct SearchLine: Codable, Equatable, Identifiable {
+    let offset: Int
+    let snippet: String
+    let ranges: [[Int]]
+
+    var id: String { "\(offset):\(snippet)" }
+}
+
+struct SearchHit: Codable, Equatable, Identifiable {
+    let path: String
+    let matchCount: Int
+    let lines: [SearchLine]
+
+    var id: String { path }
+
+    enum CodingKeys: String, CodingKey {
+        case path
+        case matchCount = "match_count"
+        case lines
+    }
+}
+
+struct QuickSwitchHit: Codable, Equatable, Identifiable {
+    let path: String
+    let kind: String
+    let score: Double
+
+    var id: String { path }
+}
+
+struct CommandItem: Codable, Equatable, Identifiable {
+    let id: String
+    let name: String
+    let icon: String?
+    let hotkey: String?
+    let pinned: Bool
+    let executableOnMobile: Bool
+    let score: Double
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case icon
+        case hotkey
+        case pinned
+        case executableOnMobile = "executable_on_mobile"
+        case score
+    }
+}
+
 /// Errors raised by `ScoriaVaultSession` calls into `scoria-mobile`.
 enum ScoriaBridgeError: LocalizedError, Equatable {
     case ffiError(String)
@@ -321,5 +371,43 @@ final class ScoriaVaultSession {
 
     func closeEditor() {
         scoria_mobile_editor_close(handle)
+    }
+
+    func search(_ query: String, maxResults: Int = 50) throws -> [SearchHit] {
+        try query.withCString { cQuery in
+            try ScoriaBridge.decodeJSON(
+                scoria_mobile_search_json(handle, cQuery, maxResults),
+                fallbackError: "Search failed"
+            )
+        }
+    }
+
+    func quickSwitch(_ query: String, maxResults: Int = 50) throws -> [QuickSwitchHit] {
+        try query.withCString { cQuery in
+            try ScoriaBridge.decodeJSON(
+                scoria_mobile_quick_switch_json(handle, cQuery, maxResults),
+                fallbackError: "Quick switcher failed"
+            )
+        }
+    }
+
+    func commands(_ query: String, maxResults: Int = 80) throws -> [CommandItem] {
+        try query.withCString { cQuery in
+            try ScoriaBridge.decodeJSON(
+                scoria_mobile_commands_json(handle, cQuery, maxResults),
+                fallbackError: "Command lookup failed"
+            )
+        }
+    }
+
+    func createNote(at relativePath: String, content: String = "") throws {
+        let ok = relativePath.withCString { cPath in
+            content.withCString { cContent in
+                scoria_mobile_create_note(handle, cPath, cContent)
+            }
+        }
+        if !ok {
+            throw ScoriaBridge.lastError(fallback: "Unable to create note \(relativePath)")
+        }
     }
 }

@@ -14,6 +14,7 @@
 		3947E61C872A76ED19C7C268 /* MarkdownDocumentHTML.swift in Sources */ = {isa = PBXBuildFile; fileRef = 884CE6A926089A6CA994F8F2 /* MarkdownDocumentHTML.swift */; };
 		6459D0739FBC07E86039D558 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1DA1680367D498BCB06DBF0 /* ContentView.swift */; };
 		8AD0AFE9D44B93794336ACB0 /* ScoriaBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 677F13CA82F2E41B588949E5 /* ScoriaBridgeTests.swift */; };
+		B161F4E033D21A942801C9C1 /* SearchAndPaletteViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D1E87A06BC7B16103CD3988 /* SearchAndPaletteViews.swift */; };
 		B3835087182AA89E4FA694C8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D7B2FA1C114681BF7D30D0A7 /* Assets.xcassets */; };
 		D32F3A1DB32F2C2289CFEF13 /* ScoriaMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9F64034C774715C176D8682 /* ScoriaMobileApp.swift */; };
 		EB425ED38364878D039766BA /* ScoriaBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4189DF2059C17088DA626162 /* ScoriaBridge.swift */; };
@@ -39,6 +40,7 @@
 		62FCB4482683A00C1B1B4947 /* ScoriaMobileTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ScoriaMobileTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		677F13CA82F2E41B588949E5 /* ScoriaBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoriaBridgeTests.swift; sourceTree = "<group>"; };
 		884CE6A926089A6CA994F8F2 /* MarkdownDocumentHTML.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownDocumentHTML.swift; sourceTree = "<group>"; };
+		8D1E87A06BC7B16103CD3988 /* SearchAndPaletteViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchAndPaletteViews.swift; sourceTree = "<group>"; };
 		97765AF194DF37CB407E4049 /* NoteEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteEditorView.swift; sourceTree = "<group>"; };
 		B9F64034C774715C176D8682 /* ScoriaMobileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoriaMobileApp.swift; sourceTree = "<group>"; };
 		D4911EEBED2D947FC54BBCA2 /* ScoriaMobile.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = ScoriaMobile.xcframework; path = ../../target/ScoriaMobile.xcframework; sourceTree = "<group>"; };
@@ -71,6 +73,7 @@
 				36FDAB47909B96361F79CFAA /* NoteReaderWebView.swift */,
 				4189DF2059C17088DA626162 /* ScoriaBridge.swift */,
 				B9F64034C774715C176D8682 /* ScoriaMobileApp.swift */,
+				8D1E87A06BC7B16103CD3988 /* SearchAndPaletteViews.swift */,
 				5D93FEB594A4A83CA3695429 /* VaultStore.swift */,
 			);
 			path = ScoriaMobile;
@@ -213,6 +216,7 @@
 				168632A1172BA1710E6B43A2 /* NoteReaderWebView.swift in Sources */,
 				EB425ED38364878D039766BA /* ScoriaBridge.swift in Sources */,
 				D32F3A1DB32F2C2289CFEF13 /* ScoriaMobileApp.swift in Sources */,
+				B161F4E033D21A942801C9C1 /* SearchAndPaletteViews.swift in Sources */,
 				EEB0F4319D27D0BCE9AFA614 /* VaultStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

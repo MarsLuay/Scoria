@@ -19,6 +19,7 @@ scoria-markdown.workspace = true
 scoria-cache.workspace = true
 scoria-text.workspace = true
 scoria-search.workspace = true
+scoria-commands.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

@@ -119,6 +119,43 @@ final class ScoriaBridgeTests: XCTestCase {
         session.closeEditor()
     }
 
+    func testSearchQuickSwitcherCommandPaletteAndCreateNoteThroughRustFFI() throws {
+        let root = try makeTempVault()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        try """
+        {"graph": false, "outline": true}
+        """.write(
+            to: root.appendingPathComponent(".obsidian/core-plugins.json"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try """
+        {"pinned": ["markdown:toggle-preview"]}
+        """.write(
+            to: root.appendingPathComponent(".obsidian/command-palette.json"),
+            atomically: true,
+            encoding: .utf8
+        )
+
+        let session = try ScoriaVaultSession(rootPath: root.path)
+
+        let searchHits = try session.search("tag:#geology")
+        XCTAssertEqual(searchHits.first?.path, "Index.md")
+
+        let quickHits = try session.quickSwitch("bslt")
+        XCTAssertEqual(quickHits.first?.path, "Notes/Geology/Basalt.md")
+
+        let commands = try session.commands("")
+        XCTAssertEqual(commands.first?.id, "markdown:toggle-preview")
+        XCTAssertTrue(commands.first?.pinned ?? false)
+        XCTAssertFalse(commands.contains { $0.id == "graph:open" })
+
+        try session.createNote(at: "Notes/Andesite.md", content: "# Andesite\n\nIntermediate lava.\n")
+        let createdHits = try session.quickSwitch("andes")
+        XCTAssertEqual(createdHits.first?.path, "Notes/Andesite.md")
+    }
+
     func testMissingVaultSurfacesRustErrorMessage() {
         let missing = FileManager.default.temporaryDirectory
             .appendingPathComponent("scoria-missing-\(UUID().uuidString)")

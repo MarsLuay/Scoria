@@ -1,6 +1,22 @@
 import Foundation
 import SwiftUI
 
+enum DrawerTab: String, CaseIterable, Identifiable {
+    case files = "Files"
+    case search = "Search"
+
+    var id: String { rawValue }
+}
+
+enum InspectorPanel: String, CaseIterable, Identifiable {
+    case outline = "Outline"
+    case backlinks = "Backlinks"
+    case links = "Links"
+    case info = "Info"
+
+    var id: String { rawValue }
+}
+
 /// Hierarchical folder or file node derived from `VaultListing`.
 enum VaultTreeNode: Identifiable, Hashable {
     case folder(VaultFolderNode)
@@ -151,6 +167,16 @@ private actor VaultSessionWorker {
         return (info, listing, tree, initialNote)
     }
 
+    func listingSnapshot() throws -> (VaultInfo, VaultListing, [VaultTreeNode]) {
+        guard let session else {
+            throw ScoriaBridgeError.ffiError("No vault is currently open.")
+        }
+        let info = try session.info()
+        let listing = try session.listFiles()
+        let tree = VaultTreeBuilder.build(from: listing)
+        return (info, listing, tree)
+    }
+
     func readNote(at path: String) throws -> NoteView {
         guard let session else {
             throw ScoriaBridgeError.ffiError("No vault is currently open.")
@@ -194,6 +220,33 @@ private actor VaultSessionWorker {
         session?.closeEditor()
     }
 
+    func search(_ query: String) throws -> [SearchHit] {
+        guard let session else { return [] }
+        return try session.search(query, maxResults: 50)
+    }
+
+    func quickSwitch(_ query: String) throws -> [QuickSwitchHit] {
+        guard let session else { return [] }
+        return try session.quickSwitch(query, maxResults: 50)
+    }
+
+    func commands(_ query: String) throws -> [CommandItem] {
+        guard let session else { return [] }
+        return try session.commands(query, maxResults: 80)
+    }
+
+    func createNote(at path: String, content: String) throws -> (VaultInfo, VaultListing, [VaultTreeNode], NoteView) {
+        guard let session else {
+            throw ScoriaBridgeError.ffiError("No vault is currently open.")
+        }
+        try session.createNote(at: path, content: content)
+        let info = try session.info()
+        let listing = try session.listFiles()
+        let tree = VaultTreeBuilder.build(from: listing)
+        let note = try session.readNote(at: path)
+        return (info, listing, tree, note)
+    }
+
     func close() {
         session = nil
     }
@@ -211,7 +264,8 @@ private actor VaultSessionWorker {
 }
 
 /// Manages the active `ScoriaVaultSession`, security-scoped bookmarks,
-/// tab/navigation state, Markdown reading view, and `scoria-text` editor.
+/// tab/navigation state, Markdown reading view, `scoria-text` editor,
+/// search, quick switcher, command palette, and side views.
 @MainActor
 final class VaultStore: ObservableObject {
     @Published private(set) var sessionInfo: VaultInfo?
@@ -232,6 +286,23 @@ final class VaultStore: ObservableObject {
     @Published var selectedFile: FileEntry?
     @Published var pendingHeadingScroll: String?
     @Published var isDrawerOpen = false
+    @Published var drawerTab: DrawerTab = .files
+    @Published var isRightDrawerOpen = false
+    @Published var inspectorPanel: InspectorPanel = .outline
+
+    @Published var vaultSearchQuery = ""
+    @Published private(set) var vaultSearchHits: [SearchHit] = []
+    @Published var vaultSearchError: String?
+
+    @Published var showingQuickSwitcher = false
+    @Published var quickSwitchQuery = ""
+    @Published private(set) var quickSwitchHits: [QuickSwitchHit] = []
+
+    @Published var showingCommandPalette = false
+    @Published var commandQuery = ""
+    @Published private(set) var commandItems: [CommandItem] = []
+
+    @Published var showingNewNotePrompt = false
 
     private let worker = VaultSessionWorker()
     private(set) var activeURL: URL?
@@ -320,9 +391,17 @@ final class VaultStore: ObservableObject {
         isEditing = false
         editorState = nil
         searchText = ""
+        vaultSearchQuery = ""
+        vaultSearchHits = []
+        vaultSearchError = nil
+        quickSwitchQuery = ""
+        quickSwitchHits = []
+        commandQuery = ""
+        commandItems = []
         selectedFile = nil
         pendingHeadingScroll = nil
         isDrawerOpen = false
+        isRightDrawerOpen = false
         errorMessage = nil
         Task {
             await worker.close()
@@ -422,6 +501,208 @@ final class VaultStore: ObservableObject {
         }
     }
 
+    func runVaultSearch(_ query: String) {
+        vaultSearchQuery = query
+        vaultSearchError = nil
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            vaultSearchHits = []
+            return
+        }
+        Task {
+            do {
+                let hits = try await worker.search(query)
+                if self.vaultSearchQuery == query {
+                    self.vaultSearchHits = hits
+                }
+            } catch {
+                if self.vaultSearchQuery == query {
+                    self.vaultSearchHits = []
+                    self.vaultSearchError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func openQuickSwitcher() {
+        showingQuickSwitcher = true
+        runQuickSwitch(quickSwitchQuery)
+    }
+
+    func runQuickSwitch(_ query: String) {
+        quickSwitchQuery = query
+        Task {
+            do {
+                let hits = try await worker.quickSwitch(query)
+                if self.quickSwitchQuery == query {
+                    self.quickSwitchHits = hits
+                }
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func openCommandPalette() {
+        showingCommandPalette = true
+        runCommandSearch(commandQuery)
+    }
+
+    func runCommandSearch(_ query: String) {
+        commandQuery = query
+        Task {
+            do {
+                let cmds = try await worker.commands(query)
+                if self.commandQuery == query {
+                    self.commandItems = cmds
+                }
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func openSearchDrawer(initialQuery: String? = nil) {
+        isRightDrawerOpen = false
+        drawerTab = .search
+        isDrawerOpen = true
+        if let initialQuery {
+            runVaultSearch(initialQuery)
+        }
+    }
+
+    func openRightSideView(_ panel: InspectorPanel) {
+        isDrawerOpen = false
+        inspectorPanel = panel
+        isRightDrawerOpen = true
+    }
+
+    func createAndOpenNote(rawTitle: String) {
+        let trimmed = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let path = trimmed.hasSuffix(".md") ? trimmed : "\(trimmed).md"
+        let title = MarkdownDocumentHTML.displayTitle(for: path)
+        let body = "# \(title)\n\n"
+        errorMessage = nil
+
+        Task {
+            do {
+                if self.isEditing {
+                    _ = try await worker.saveEditor()
+                    await worker.closeEditor()
+                }
+                let (info, listing, tree, note) = try await worker.createNote(at: path, content: body)
+                self.sessionInfo = info
+                self.listing = listing
+                self.treeNodes = tree
+                let tab = NoteTab(initialPath: note.path)
+                self.tabs.append(tab)
+                self.activeTabID = tab.id
+                self.activeNote = note
+                self.showingQuickSwitcher = false
+                self.showingNewNotePrompt = false
+                self.isDrawerOpen = false
+
+                let editor = try await worker.openEditor(at: note.path)
+                self.editorState = editor
+                self.editorSelectionStartUTF16 = editor.selStartUtf16
+                self.editorSelectionEndUTF16 = editor.selEndUtf16
+                self.editorProgrammaticVersion += 1
+                self.isEditing = true
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func executeCommand(_ cmd: CommandItem) {
+        showingCommandPalette = false
+        switch cmd.id {
+        case "command-palette:open":
+            openCommandPalette()
+        case "switcher:open":
+            openQuickSwitcher()
+        case "global-search:open":
+            openSearchDrawer()
+        case "file-explorer:new-file":
+            showingNewNotePrompt = true
+        case "outline:open":
+            openRightSideView(.outline)
+        case "backlink:open":
+            openRightSideView(.backlinks)
+        case "outgoing-links:open":
+            openRightSideView(.links)
+        case "markdown:toggle-preview":
+            toggleEditMode()
+        case "editor:save-file":
+            saveCurrentEdit()
+        case "app:go-back":
+            goBack()
+        case "app:go-forward":
+            goForward()
+        case "workspace:new-tab":
+            openQuickSwitcher()
+        case "workspace:close":
+            if let activeTabID {
+                closeTab(activeTabID)
+            }
+        default:
+            if let action = Self.editorActionMap[cmd.id] {
+                runOrEnterEditAndRunAction(action)
+            } else {
+                errorMessage = "\"\(cmd.name)\" is not wired on mobile yet."
+            }
+        }
+    }
+
+    private func runOrEnterEditAndRunAction(_ action: String) {
+        if isEditing {
+            runEditorAction(action)
+            return
+        }
+        guard let path = activeNote?.path else { return }
+        Task {
+            do {
+                let state = try await worker.openEditor(at: path)
+                let updated = try await worker.editorAction(
+                    action,
+                    selStart: state.selStartUtf16,
+                    selEnd: state.selEndUtf16
+                )
+                self.editorState = updated
+                self.editorSelectionStartUTF16 = updated.selStartUtf16
+                self.editorSelectionEndUTF16 = updated.selEndUtf16
+                self.editorProgrammaticVersion += 1
+                self.isEditing = true
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private static let editorActionMap: [String: String] = [
+        "editor:undo": "undo",
+        "editor:redo": "redo",
+        "editor:toggle-bold": "bold",
+        "editor:toggle-italics": "italic",
+        "editor:toggle-strikethrough": "strikethrough",
+        "editor:toggle-highlight": "highlight",
+        "editor:toggle-code": "code",
+        "editor:insert-wikilink": "wikilink",
+        "editor:insert-link": "link",
+        "editor:insert-embed": "embed",
+        "editor:toggle-checklist-status": "checklist",
+        "editor:toggle-bullet-list": "bullet",
+        "editor:toggle-numbered-list": "ordered",
+        "editor:toggle-blockquote": "blockquote",
+        "editor:set-heading-1": "heading_1",
+        "editor:set-heading-2": "heading_2",
+        "editor:set-heading-3": "heading_3",
+        "editor:insert-codeblock": "code_block",
+        "editor:insert-callout": "callout",
+        "editor:insert-horizontal-rule": "hr",
+    ]
+
     func openFileEntry(_ entry: FileEntry, inNewTab: Bool = false) {
         if entry.kind == "markdown" {
             openNote(at: entry.path, inNewTab: inNewTab, heading: nil)
@@ -452,7 +733,7 @@ final class VaultStore: ObservableObject {
                 activeNote = note
                 pendingHeadingScroll = heading
             } catch {
-                errorMessage = error.localizedDescription
+                self.errorMessage = error.localizedDescription
             }
         }
     }

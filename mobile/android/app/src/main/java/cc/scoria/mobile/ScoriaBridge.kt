@@ -110,6 +110,38 @@ data class EditorState(
     val chars: Int,
 )
 
+@Serializable
+data class SearchLine(
+    val offset: Int,
+    val snippet: String,
+    val ranges: List<List<Int>> = emptyList(),
+)
+
+@Serializable
+data class SearchHit(
+    val path: String,
+    @SerialName("match_count") val matchCount: Int,
+    val lines: List<SearchLine> = emptyList(),
+)
+
+@Serializable
+data class QuickSwitchHit(
+    val path: String,
+    val kind: String,
+    val score: Double,
+)
+
+@Serializable
+data class CommandItem(
+    val id: String,
+    val name: String,
+    val icon: String? = null,
+    val hotkey: String? = null,
+    val pinned: Boolean = false,
+    @SerialName("executable_on_mobile") val executableOnMobile: Boolean = false,
+    val score: Double = 0.0,
+)
+
 class ScoriaBridgeException(message: String) : Exception(message)
 
 internal object ScoriaJson {
@@ -162,6 +194,18 @@ object ScoriaNative {
 
     @JvmStatic
     external fun nativeEditorClose(handle: Long)
+
+    @JvmStatic
+    external fun nativeSearchJson(handle: Long, query: String, maxResults: Int): String?
+
+    @JvmStatic
+    external fun nativeQuickSwitchJson(handle: Long, query: String, maxResults: Int): String?
+
+    @JvmStatic
+    external fun nativeCommandsJson(handle: Long, query: String, maxResults: Int): String?
+
+    @JvmStatic
+    external fun nativeCreateNote(handle: Long, relPath: String, content: String): Boolean
 }
 
 object ScoriaBridge {
@@ -240,6 +284,34 @@ class ScoriaVaultSession(rootPath: String) : Closeable {
     fun closeEditor() {
         if (handle != 0L) {
             ScoriaNative.nativeEditorClose(handle)
+        }
+    }
+
+    fun search(query: String, maxResults: Int = 50): List<SearchHit> {
+        check(handle != 0L) { "Vault session has already been closed" }
+        val json = ScoriaNative.nativeSearchJson(handle, query, maxResults)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Search failed")
+        return ScoriaJson.codec.decodeFromString(json)
+    }
+
+    fun quickSwitch(query: String, maxResults: Int = 50): List<QuickSwitchHit> {
+        check(handle != 0L) { "Vault session has already been closed" }
+        val json = ScoriaNative.nativeQuickSwitchJson(handle, query, maxResults)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Quick switcher failed")
+        return ScoriaJson.codec.decodeFromString(json)
+    }
+
+    fun commands(query: String, maxResults: Int = 80): List<CommandItem> {
+        check(handle != 0L) { "Vault session has already been closed" }
+        val json = ScoriaNative.nativeCommandsJson(handle, query, maxResults)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Command lookup failed")
+        return ScoriaJson.codec.decodeFromString(json)
+    }
+
+    fun createNote(relativePath: String, content: String = "") {
+        check(handle != 0L) { "Vault session has already been closed" }
+        if (!ScoriaNative.nativeCreateNote(handle, relativePath, content)) {
+            throw ScoriaBridge.lastErrorOrFallback("Unable to create note $relativePath")
         }
     }
 

@@ -15,6 +15,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+enum class DrawerTab(val label: String) {
+    FILES("Files"),
+    SEARCH("Search"),
+}
+
+enum class InspectorPanel(val label: String) {
+    OUTLINE("Outline"),
+    BACKLINKS("Backlinks"),
+    LINKS("Links"),
+    INFO("Info"),
+}
+
 data class NoteTab(
     val id: String = UUID.randomUUID().toString(),
     val history: List<String>,
@@ -48,6 +60,7 @@ data class VaultUiState(
     val listing: VaultListing? = null,
     val treeNodes: List<VaultTreeNode> = emptyList(),
     val expandedFolders: Set<String> = emptySet(),
+    val drawerTab: DrawerTab = DrawerTab.FILES,
     val tabs: List<NoteTab> = emptyList(),
     val activeTabId: String? = null,
     val activeNote: NoteView? = null,
@@ -63,6 +76,18 @@ data class VaultUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val searchQuery: String = "",
+    val vaultSearchQuery: String = "",
+    val vaultSearchHits: List<SearchHit> = emptyList(),
+    val vaultSearchError: String? = null,
+    val showingQuickSwitcher: Boolean = false,
+    val quickSwitchQuery: String = "",
+    val quickSwitchHits: List<QuickSwitchHit> = emptyList(),
+    val showingCommandPalette: Boolean = false,
+    val commandQuery: String = "",
+    val commandItems: List<CommandItem> = emptyList(),
+    val showingInspectorSheet: Boolean = false,
+    val inspectorPanel: InspectorPanel = InspectorPanel.OUTLINE,
+    val showingNewNoteDialog: Boolean = false,
     val selectedFile: FileEntry? = null,
 ) {
     val activeTab: NoteTab?
@@ -152,9 +177,24 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 isLoading = false,
                 errorMessage = null,
                 searchQuery = "",
+                vaultSearchQuery = "",
+                vaultSearchHits = emptyList(),
+                vaultSearchError = null,
+                showingQuickSwitcher = false,
+                quickSwitchQuery = "",
+                quickSwitchHits = emptyList(),
+                showingCommandPalette = false,
+                commandQuery = "",
+                commandItems = emptyList(),
+                showingInspectorSheet = false,
+                showingNewNoteDialog = false,
                 selectedFile = null,
             )
         }
+    }
+
+    fun selectDrawerTab(tab: DrawerTab) {
+        _uiState.update { it.copy(drawerTab = tab) }
     }
 
     fun updateSearchQuery(query: String) {
@@ -178,6 +218,224 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun consumePendingHeading() {
         _uiState.update { it.copy(pendingHeadingScroll = null) }
+    }
+
+    fun openInspector(panel: InspectorPanel = _uiState.value.inspectorPanel) {
+        _uiState.update { it.copy(showingInspectorSheet = true, inspectorPanel = panel) }
+    }
+
+    fun dismissInspector() {
+        _uiState.update { it.copy(showingInspectorSheet = false) }
+    }
+
+    fun selectInspectorPanel(panel: InspectorPanel) {
+        _uiState.update { it.copy(inspectorPanel = panel) }
+    }
+
+    fun setNewNoteDialogVisible(visible: Boolean) {
+        _uiState.update { it.copy(showingNewNoteDialog = visible) }
+    }
+
+    fun runVaultSearch(query: String) {
+        _uiState.update { it.copy(vaultSearchQuery = query, vaultSearchError = null) }
+        if (query.trim().isEmpty()) {
+            _uiState.update { it.copy(vaultSearchHits = emptyList()) }
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        activeSession?.search(query, 50).orEmpty()
+                    }
+                }
+            }
+            if (_uiState.value.vaultSearchQuery == query) {
+                result.onSuccess { hits ->
+                    _uiState.update { it.copy(vaultSearchHits = hits, vaultSearchError = null) }
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(vaultSearchHits = emptyList(), vaultSearchError = err.message ?: "Search failed")
+                    }
+                }
+            }
+        }
+    }
+
+    fun openQuickSwitcher() {
+        _uiState.update { it.copy(showingQuickSwitcher = true) }
+        runQuickSwitch(_uiState.value.quickSwitchQuery)
+    }
+
+    fun dismissQuickSwitcher() {
+        _uiState.update { it.copy(showingQuickSwitcher = false) }
+    }
+
+    fun runQuickSwitch(query: String) {
+        _uiState.update { it.copy(quickSwitchQuery = query) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        activeSession?.quickSwitch(query, 50).orEmpty()
+                    }
+                }
+            }
+            if (_uiState.value.quickSwitchQuery == query) {
+                result.onSuccess { hits ->
+                    _uiState.update { it.copy(quickSwitchHits = hits) }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(errorMessage = err.message ?: "Quick switcher failed.") }
+                }
+            }
+        }
+    }
+
+    fun openCommandPalette() {
+        _uiState.update { it.copy(showingCommandPalette = true) }
+        runCommandSearch(_uiState.value.commandQuery)
+    }
+
+    fun dismissCommandPalette() {
+        _uiState.update { it.copy(showingCommandPalette = false) }
+    }
+
+    fun runCommandSearch(query: String) {
+        _uiState.update { it.copy(commandQuery = query) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        activeSession?.commands(query, 80).orEmpty()
+                    }
+                }
+            }
+            if (_uiState.value.commandQuery == query) {
+                result.onSuccess { items ->
+                    _uiState.update { it.copy(commandItems = items) }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(errorMessage = err.message ?: "Command lookup failed.") }
+                }
+            }
+        }
+    }
+
+    fun createAndOpenNote(rawTitle: String) {
+        val trimmed = rawTitle.trim()
+        if (trimmed.isEmpty()) return
+        val path = if (trimmed.endsWith(".md")) trimmed else "$trimmed.md"
+        val title = MarkdownHtmlBuilder.displayTitle(path)
+        val initialContent = "# $title\n\n"
+
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        val session = activeSession ?: error("No vault is currently open.")
+                        if (_uiState.value.isEditing) {
+                            session.saveEditor()
+                            session.closeEditor()
+                        }
+                        session.createNote(path, initialContent)
+                        val info = session.info()
+                        val listing = session.listFiles()
+                        val tree = VaultTreeBuilder.build(listing)
+                        val note = session.readNote(path)
+                        val editor = session.openEditor(path)
+                        Triple(info, listing, Pair(tree, Pair(note, editor)))
+                    }
+                }
+            }
+            result.onSuccess { (info, listing, rest) ->
+                val tree = rest.first
+                val (note, editor) = rest.second
+                val newTab = NoteTab(history = listOf(note.path))
+                _uiState.update { state ->
+                    state.copy(
+                        sessionInfo = info,
+                        listing = listing,
+                        treeNodes = tree,
+                        tabs = state.tabs + newTab,
+                        activeTabId = newTab.id,
+                        activeNote = note,
+                        isEditing = true,
+                        editorState = editor,
+                        editorSelectionStartUtf16 = editor.selStartUtf16,
+                        editorSelectionEndUtf16 = editor.selEndUtf16,
+                        editorProgrammaticVersion = state.editorProgrammaticVersion + 1,
+                        showingQuickSwitcher = false,
+                        showingNewNoteDialog = false,
+                        errorMessage = null,
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Unable to create note.") }
+            }
+        }
+    }
+
+    fun executeCommand(cmd: CommandItem, onOpenSearchDrawer: () -> Unit) {
+        dismissCommandPalette()
+        when (cmd.id) {
+            "command-palette:open" -> openCommandPalette()
+            "switcher:open", "workspace:new-tab" -> openQuickSwitcher()
+            "global-search:open" -> {
+                selectDrawerTab(DrawerTab.SEARCH)
+                onOpenSearchDrawer()
+            }
+            "file-explorer:new-file" -> setNewNoteDialogVisible(true)
+            "outline:open" -> openInspector(InspectorPanel.OUTLINE)
+            "backlink:open" -> openInspector(InspectorPanel.BACKLINKS)
+            "outgoing-links:open" -> openInspector(InspectorPanel.LINKS)
+            "markdown:toggle-preview" -> toggleEditMode()
+            "editor:save-file" -> saveCurrentEdit()
+            "app:go-back" -> goBack()
+            "app:go-forward" -> goForward()
+            "workspace:close" -> _uiState.value.activeTabId?.let { closeTab(it) }
+            else -> {
+                val action = EDITOR_ACTION_MAP[cmd.id]
+                if (action != null) {
+                    runOrEnterEditAndRunAction(action)
+                } else {
+                    _uiState.update {
+                        it.copy(errorMessage = "\"${cmd.name}\" is not wired on mobile yet.")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun runOrEnterEditAndRunAction(actionId: String) {
+        if (_uiState.value.isEditing) {
+            runEditorAction(actionId)
+            return
+        }
+        val path = _uiState.value.activeNote?.path ?: return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        val session = activeSession ?: error("No vault is currently open.")
+                        val opened = session.openEditor(path)
+                        session.editorAction(actionId, opened.selStartUtf16, opened.selEndUtf16)
+                    }
+                }
+            }
+            result.onSuccess { updated ->
+                _uiState.update {
+                    it.copy(
+                        isEditing = true,
+                        editorState = updated,
+                        editorSelectionStartUtf16 = updated.selStartUtf16,
+                        editorSelectionEndUtf16 = updated.selEndUtf16,
+                        editorProgrammaticVersion = it.editorProgrammaticVersion + 1,
+                        errorMessage = null,
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Editor action failed.") }
+            }
+        }
     }
 
     fun toggleEditMode() {
@@ -432,7 +690,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         if (idx < 0) return
         val remaining = state.tabs.toMutableList().apply { removeAt(idx) }
         if (remaining.isEmpty()) {
-            _uiState.update { it.copy(tabs = emptyList(), activeTabId = null, activeNote = null) }
+            _uiState.update {
+                it.copy(tabs = emptyList(), activeTabId = null, activeNote = null, isEditing = false, editorState = null)
+            }
             return
         }
         if (state.activeTabId == tabId) {
@@ -469,12 +729,17 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             val result = withContext(Dispatchers.IO) {
                 sessionMutex.withLock {
                     runCatching {
-                        activeSession?.readNote(path) ?: error("No vault is currently open.")
+                        val session = activeSession ?: error("No vault is currently open.")
+                        if (_uiState.value.isEditing) {
+                            session.saveEditor()
+                            session.closeEditor()
+                        }
+                        session.readNote(path)
                     }
                 }
             }
             result.onSuccess { note ->
-                _uiState.update { it.copy(activeNote = note, errorMessage = null) }
+                _uiState.update { it.copy(activeNote = note, isEditing = false, editorState = null, errorMessage = null) }
             }.onFailure { err ->
                 _uiState.update { it.copy(errorMessage = err.message ?: "Unable to open note.") }
             }
@@ -530,6 +795,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                             activeTabId = initialTab?.id,
                             activeNote = loaded.initialNote,
                             activeRootPath = loaded.resolved.rootPath,
+                            isEditing = false,
+                            editorState = null,
                             recentVaultName = loaded.info.name,
                             isSafSnapshot = loaded.resolved.isSafSnapshot,
                             isLoading = false,
@@ -575,6 +842,29 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         const val PREFS_NAME = "scoria_mobile_prefs"
         const val KEY_RECENT_URI = "recent_tree_uri"
         const val KEY_RECENT_NAME = "recent_vault_name"
+
+        val EDITOR_ACTION_MAP = mapOf(
+            "editor:undo" to "undo",
+            "editor:redo" to "redo",
+            "editor:toggle-bold" to "bold",
+            "editor:toggle-italics" to "italic",
+            "editor:toggle-strikethrough" to "strikethrough",
+            "editor:toggle-highlight" to "highlight",
+            "editor:toggle-code" to "code",
+            "editor:insert-wikilink" to "wikilink",
+            "editor:insert-link" to "link",
+            "editor:insert-embed" to "embed",
+            "editor:toggle-checklist-status" to "checklist",
+            "editor:toggle-bullet-list" to "bullet",
+            "editor:toggle-numbered-list" to "ordered",
+            "editor:toggle-blockquote" to "blockquote",
+            "editor:set-heading-1" to "heading_1",
+            "editor:set-heading-2" to "heading_2",
+            "editor:set-heading-3" to "heading_3",
+            "editor:insert-codeblock" to "code_block",
+            "editor:insert-callout" to "callout",
+            "editor:insert-horizontal-rule" to "hr",
+        )
 
         fun defaultEntryNotePath(listing: VaultListing): String? {
             val mdFiles = listing.files.filter { it.kind == "markdown" }

@@ -35,7 +35,9 @@ class MainActivity : ComponentActivity() {
                     onReopenLastVault = { viewModel.reopenLastVault() },
                     onRefresh = { viewModel.refresh() },
                     onCloseVault = { viewModel.closeVault() },
+                    onSelectDrawerTab = { viewModel.selectDrawerTab(it) },
                     onSearchQueryChange = { viewModel.updateSearchQuery(it) },
+                    onVaultSearchQueryChange = { viewModel.runVaultSearch(it) },
                     onToggleFolder = { viewModel.toggleFolder(it) },
                     onOpenFileEntry = { viewModel.openFileEntry(it) },
                     onSelectFile = { viewModel.selectFile(it) },
@@ -46,12 +48,8 @@ class MainActivity : ComponentActivity() {
                     onGoBack = { viewModel.goBack() },
                     onGoForward = { viewModel.goForward() },
                     onJumpToHeading = { heading ->
-                        viewModel.activeNoteOrNull()?.let { _ ->
-                            viewModel.openNote(
-                                viewModel.uiState.value.activeNote?.path ?: return@let,
-                                inNewTab = false,
-                                heading = heading,
-                            )
+                        viewModel.uiState.value.activeNote?.path?.let { path ->
+                            viewModel.openNote(path, inNewTab = false, heading = heading)
                         }
                     },
                     onConsumedPendingHeading = { viewModel.consumePendingHeading() },
@@ -59,10 +57,20 @@ class MainActivity : ComponentActivity() {
                     onSaveEdit = { viewModel.saveCurrentEdit() },
                     onSyncEditorInput = { text, start, end -> viewModel.syncEditorInput(text, start, end) },
                     onRunEditorAction = { actionId -> viewModel.runEditorAction(actionId) },
+                    onOpenQuickSwitcher = { viewModel.openQuickSwitcher() },
+                    onDismissQuickSwitcher = { viewModel.dismissQuickSwitcher() },
+                    onQuickSwitchQueryChange = { viewModel.runQuickSwitch(it) },
+                    onOpenCommandPalette = { viewModel.openCommandPalette() },
+                    onDismissCommandPalette = { viewModel.dismissCommandPalette() },
+                    onCommandQueryChange = { viewModel.runCommandSearch(it) },
+                    onExecuteCommand = { cmd, openDrawer -> viewModel.executeCommand(cmd, openDrawer) },
+                    onOpenInspector = { viewModel.openInspector(it) },
+                    onDismissInspector = { viewModel.dismissInspector() },
+                    onSelectInspectorPanel = { viewModel.selectInspectorPanel(it) },
+                    onShowNewNoteDialog = { viewModel.setNewNoteDialogVisible(it) },
+                    onCreateNote = { viewModel.createAndOpenNote(it) },
                 )
             }
         }
     }
 }
-
-private fun VaultViewModel.activeNoteOrNull(): NoteView? = uiState.value.activeNote
