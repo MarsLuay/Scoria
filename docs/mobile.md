@@ -13,24 +13,19 @@ Incremental mobile support (tracked in [issue #60](https://github.com/RAGTUX-COM
 
 ## Building for iOS / iPadOS (macOS host + Xcode)
 
-1. Install targets:
+1. Build `target/ScoriaMobile.xcframework` (installs missing Rust iOS targets if needed, compiles `libscoria_mobile.a` for device + Simulator, and generates the modulemap XCFramework):
    ```bash
-   rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+   ./mobile/ios/scripts/build-rust-xcframework.sh
    ```
-2. Build static libraries for device and Simulator:
+2. Open [`mobile/ios/ScoriaMobile.xcodeproj`](../mobile/ios/ScoriaMobile.xcodeproj) in Xcode (or build/test via CLI on an iOS Simulator):
    ```bash
-   cargo build --release --target aarch64-apple-ios -p scoria-mobile
-   cargo build --release --target aarch64-apple-ios-sim -p scoria-mobile
+   xcodebuild test \
+     -project mobile/ios/ScoriaMobile.xcodeproj \
+     -scheme ScoriaMobile \
+     -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+     CODE_SIGNING_ALLOWED=NO
    ```
-3. Optional XCFramework bundle for Xcode:
-   ```bash
-   xcodebuild -create-xcframework \
-     -library target/aarch64-apple-ios/release/libscoria_mobile.a \
-     -headers crates/scoria-mobile/include \
-     -library target/aarch64-apple-ios-sim/release/libscoria_mobile.a \
-     -headers crates/scoria-mobile/include \
-     -output target/ScoriaMobile.xcframework
-   ```
+   If you edit [`mobile/ios/project.yml`](../mobile/ios/project.yml), regenerate the Xcode project with `xcodegen generate --spec mobile/ios/project.yml`.
 
 ## Building for Android (Android NDK + `cargo-ndk`)
 
