@@ -112,6 +112,7 @@ data class VaultUiState(
     val editorSelectionStartUtf16: Int = 0,
     val editorSelectionEndUtf16: Int = 0,
     val editorProgrammaticVersion: Int = 0,
+    val editorFocusVersion: Int = 0,
     val pendingHeadingScroll: String? = null,
     val recentVaultName: String? = null,
     val isSafSnapshot: Boolean = false,
@@ -961,6 +962,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         editorSelectionStartUtf16 = editor.selStartUtf16,
                         editorSelectionEndUtf16 = editor.selEndUtf16,
                         editorProgrammaticVersion = state.editorProgrammaticVersion + 1,
+                        editorFocusVersion = state.editorFocusVersion + 1,
                         showingQuickSwitcher = false,
                         showingNewNoteDialog = false,
                         errorMessage = null,
@@ -1028,6 +1030,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         editorSelectionStartUtf16 = updated.selStartUtf16,
                         editorSelectionEndUtf16 = updated.selEndUtf16,
                         editorProgrammaticVersion = it.editorProgrammaticVersion + 1,
+                        editorFocusVersion = it.editorFocusVersion + 1,
                         errorMessage = null,
                     )
                 }
@@ -1045,14 +1048,28 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun enterEditMode() {
+    fun enterEditModeFromTap(focusHint: String?) {
+        enterEditMode(focusHint = focusHint, placeCaretAtEnd = true)
+    }
+
+    private fun enterEditMode(focusHint: String? = null, placeCaretAtEnd: Boolean = true) {
         val path = _uiState.value.activeNote?.path ?: return
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 sessionMutex.withLock {
                     runCatching {
                         val session = activeSession ?: error("No vault is currently open.")
-                        session.openEditor(path)
+                        var editor = session.openEditor(path)
+                        val offset = resolvedCaretUtf16(
+                            text = editor.text,
+                            hint = focusHint,
+                            fallbackOffset = editor.selStartUtf16,
+                            placeAtEnd = placeCaretAtEnd,
+                        )
+                        if (offset != editor.selStartUtf16 || offset != editor.selEndUtf16) {
+                            editor = session.syncEditor(editor.text, offset, offset)
+                        }
+                        editor
                     }
                 }
             }
@@ -1064,6 +1081,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         editorSelectionStartUtf16 = editor.selStartUtf16,
                         editorSelectionEndUtf16 = editor.selEndUtf16,
                         editorProgrammaticVersion = it.editorProgrammaticVersion + 1,
+                        editorFocusVersion = it.editorFocusVersion + 1,
                         errorMessage = null,
                     )
                 }
@@ -1071,6 +1089,23 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(errorMessage = err.message ?: "Unable to open editor.") }
             }
         }
+    }
+
+    private fun resolvedCaretUtf16(
+        text: String,
+        hint: String?,
+        fallbackOffset: Int,
+        placeAtEnd: Boolean,
+    ): Int {
+        val needle = hint?.trim()?.take(80).orEmpty()
+        if (needle.isNotEmpty()) {
+            val idx = text.indexOf(needle, ignoreCase = true)
+            if (idx >= 0) {
+                val nl = text.indexOfAny(charArrayOf('\n', '\r'), startIndex = idx)
+                return if (nl >= 0) nl else text.length
+            }
+        }
+        return if (placeAtEnd) text.length else fallbackOffset.coerceIn(0, text.length)
     }
 
     fun saveCurrentEdit() {
@@ -1183,6 +1218,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         editorSelectionStartUtf16 = updated.selStartUtf16,
                         editorSelectionEndUtf16 = updated.selEndUtf16,
                         editorProgrammaticVersion = it.editorProgrammaticVersion + 1,
+                        editorFocusVersion = it.editorFocusVersion + 1,
                         errorMessage = null,
                     )
                 }

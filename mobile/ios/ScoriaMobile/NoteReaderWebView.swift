@@ -14,6 +14,7 @@ struct NoteReaderWebView: UIViewRepresentable {
     let onOpenInternalLink: (String) -> Void
     let onSelectTag: (String) -> Void
     let onConsumedPendingHeading: () -> Void
+    let onTapToEdit: (String?) -> Void
 
     static let assetScheme = "scoria-vault"
 
@@ -21,7 +22,8 @@ struct NoteReaderWebView: UIViewRepresentable {
         Coordinator(
             onOpenInternalLink: onOpenInternalLink,
             onSelectTag: onSelectTag,
-            onConsumedPendingHeading: onConsumedPendingHeading
+            onConsumedPendingHeading: onConsumedPendingHeading,
+            onTapToEdit: onTapToEdit
         )
     }
 
@@ -43,6 +45,7 @@ struct NoteReaderWebView: UIViewRepresentable {
         context.coordinator.onOpenInternalLink = onOpenInternalLink
         context.coordinator.onSelectTag = onSelectTag
         context.coordinator.onConsumedPendingHeading = onConsumedPendingHeading
+        context.coordinator.onTapToEdit = onTapToEdit
         context.coordinator.pendingHeading = pendingHeading
 
         let topInsetPx = Int(max(0, topSafeInset).rounded())
@@ -72,15 +75,18 @@ struct NoteReaderWebView: UIViewRepresentable {
         var onOpenInternalLink: (String) -> Void
         var onSelectTag: (String) -> Void
         var onConsumedPendingHeading: () -> Void
+        var onTapToEdit: (String?) -> Void
 
         init(
             onOpenInternalLink: @escaping (String) -> Void,
             onSelectTag: @escaping (String) -> Void,
-            onConsumedPendingHeading: @escaping () -> Void
+            onConsumedPendingHeading: @escaping () -> Void,
+            onTapToEdit: @escaping (String?) -> Void
         ) {
             self.onOpenInternalLink = onOpenInternalLink
             self.onSelectTag = onSelectTag
             self.onConsumedPendingHeading = onConsumedPendingHeading
+            self.onTapToEdit = onTapToEdit
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -121,6 +127,12 @@ struct NoteReaderWebView: UIViewRepresentable {
                           let tag = components?.queryItems?.first(where: { $0.name == "name" })?.value {
                     DispatchQueue.main.async {
                         self.onSelectTag(tag)
+                    }
+                } else if url.host == "edit" {
+                    let rawHint = components?.queryItems?.first(where: { $0.name == "hint" })?.value
+                    let hint = rawHint?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    DispatchQueue.main.async {
+                        self.onTapToEdit((hint?.isEmpty == false) ? hint : nil)
                     }
                 }
                 decisionHandler(.cancel)

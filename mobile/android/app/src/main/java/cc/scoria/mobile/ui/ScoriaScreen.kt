@@ -204,6 +204,7 @@ fun ScoriaAppScreen(
     onJumpToHeading: (String) -> Unit,
     onConsumedPendingHeading: () -> Unit,
     onToggleEditMode: () -> Unit,
+    onEnterEditModeFromTap: (String?) -> Unit,
     onSaveEdit: () -> Unit,
     onSyncEditorInput: (String, Int, Int) -> Unit,
     onRunEditorAction: (String) -> Unit,
@@ -279,6 +280,7 @@ fun ScoriaAppScreen(
             onJumpToHeading = onJumpToHeading,
             onConsumedPendingHeading = onConsumedPendingHeading,
             onToggleEditMode = onToggleEditMode,
+            onEnterEditModeFromTap = onEnterEditModeFromTap,
             onSaveEdit = onSaveEdit,
             onSyncEditorInput = onSyncEditorInput,
             onRunEditorAction = onRunEditorAction,
@@ -715,6 +717,7 @@ private fun VaultWorkspaceShell(
     onJumpToHeading: (String) -> Unit,
     onConsumedPendingHeading: () -> Unit,
     onToggleEditMode: () -> Unit,
+    onEnterEditModeFromTap: (String?) -> Unit,
     onSaveEdit: () -> Unit,
     onSyncEditorInput: (String, Int, Int) -> Unit,
     onRunEditorAction: (String) -> Unit,
@@ -996,6 +999,7 @@ private fun VaultWorkspaceShell(
                             selStartUtf16 = state.editorSelectionStartUtf16,
                             selEndUtf16 = state.editorSelectionEndUtf16,
                             programmaticVersion = state.editorProgrammaticVersion,
+                            focusVersion = state.editorFocusVersion,
                             onTextOrSelectionChange = onSyncEditorInput,
                             onAction = onRunEditorAction,
                             modifier = Modifier
@@ -1023,6 +1027,7 @@ private fun VaultWorkspaceShell(
                                 openLeftSidebar()
                             },
                             onConsumedPendingHeading = onConsumedPendingHeading,
+                            onTapToEdit = onEnterEditModeFromTap,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {

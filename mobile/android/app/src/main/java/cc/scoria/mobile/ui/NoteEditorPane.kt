@@ -53,8 +53,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -96,10 +99,13 @@ fun NoteEditorPane(
     selStartUtf16: Int,
     selEndUtf16: Int,
     programmaticVersion: Int,
+    focusVersion: Int,
     onTextOrSelectionChange: (String, Int, Int) -> Unit,
     onAction: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
     var fieldValue by remember(state.path) {
         val len = state.text.length
         val s = selStartUtf16.coerceIn(0, len)
@@ -112,6 +118,11 @@ fun NoteEditorPane(
         val s = selStartUtf16.coerceIn(0, len)
         val e = selEndUtf16.coerceIn(s, len)
         fieldValue = TextFieldValue(text = state.text, selection = TextRange(s, e))
+    }
+
+    LaunchedEffect(state.path, focusVersion) {
+        focusRequester.requestFocus()
+        keyboardController?.show()
     }
 
     Column(modifier = modifier.imePadding()) {
@@ -169,7 +180,9 @@ fun NoteEditorPane(
                     color = MaterialTheme.colorScheme.onSurface,
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .focusRequester(focusRequester),
             )
         }
 

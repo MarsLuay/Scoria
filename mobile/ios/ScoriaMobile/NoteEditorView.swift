@@ -72,9 +72,11 @@ struct NoteEditorView: View {
             MarkdownTextView(
                 text: state.text,
                 fontSize: CGFloat(store.settings?.baseFontSize ?? 15),
+                accentColor: UIColor(store.resolvedAccentColor),
                 selStartUTF16: store.editorSelectionStartUTF16,
                 selEndUTF16: store.editorSelectionEndUTF16,
                 programmaticVersion: store.editorProgrammaticVersion,
+                focusVersion: store.editorFocusVersion,
                 onTextOrSelectionChange: { updatedText, selStart, selEnd in
                     store.syncEditorInput(text: updatedText, selStart: selStart, selEnd: selEnd)
                 }
@@ -144,22 +146,46 @@ private struct ToolbarIconButton: View {
     }
 }
 
+private final class FocusableTextView: UITextView {
+    var pendingAutoFocus = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        focusIfPending()
+    }
+
+    func focusIfPending() {
+        guard pendingAutoFocus, window != nil else { return }
+        pendingAutoFocus = false
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.window != nil else { return }
+            if !self.isFirstResponder {
+                self.becomeFirstResponder()
+            }
+            self.scrollRangeToVisible(self.selectedRange)
+        }
+    }
+}
+
 private struct MarkdownTextView: UIViewRepresentable {
     let text: String
     let fontSize: CGFloat
+    let accentColor: UIColor
     let selStartUTF16: Int
     let selEndUTF16: Int
     let programmaticVersion: Int
+    let focusVersion: Int
     let onTextOrSelectionChange: (String, Int, Int) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onTextOrSelectionChange: onTextOrSelectionChange)
     }
 
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+    func makeUIView(context: Context) -> FocusableTextView {
+        let view = FocusableTextView()
         view.delegate = context.coordinator
         view.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        view.tintColor = accentColor
         view.adjustsFontForContentSizeCategory = true
         view.autocapitalizationType = .sentences
         view.autocorrectionType = .default
@@ -173,31 +199,38 @@ private struct MarkdownTextView: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ uiView: UITextView, context: Context) {
+    func updateUIView(_ uiView: FocusableTextView, context: Context) {
         context.coordinator.onTextOrSelectionChange = onTextOrSelectionChange
         if uiView.font?.pointSize != fontSize {
             uiView.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         }
-        guard context.coordinator.appliedVersion != programmaticVersion else {
-            return
+        if uiView.tintColor != accentColor {
+            uiView.tintColor = accentColor
         }
-        context.coordinator.isApplyingProgrammaticUpdate = true
-        defer {
+
+        if context.coordinator.appliedVersion != programmaticVersion {
+            context.coordinator.isApplyingProgrammaticUpdate = true
+            if uiView.text != text {
+                uiView.text = text
+            }
+            let maxLen = (uiView.text as NSString).length
+            let start = max(0, min(selStartUTF16, maxLen))
+            let end = max(start, min(selEndUTF16, maxLen))
+            uiView.selectedRange = NSRange(location: start, length: end - start)
             context.coordinator.isApplyingProgrammaticUpdate = false
             context.coordinator.appliedVersion = programmaticVersion
         }
 
-        if uiView.text != text {
-            uiView.text = text
+        if context.coordinator.appliedFocusVersion != focusVersion {
+            context.coordinator.appliedFocusVersion = focusVersion
+            uiView.pendingAutoFocus = true
+            uiView.focusIfPending()
         }
-        let maxLen = (uiView.text as NSString).length
-        let start = max(0, min(selStartUTF16, maxLen))
-        let end = max(start, min(selEndUTF16, maxLen))
-        uiView.selectedRange = NSRange(location: start, length: end - start)
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
         var appliedVersion = -1
+        var appliedFocusVersion = -1
         var isApplyingProgrammaticUpdate = false
         var onTextOrSelectionChange: (String, Int, Int) -> Void
 

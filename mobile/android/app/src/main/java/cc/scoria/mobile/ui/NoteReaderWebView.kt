@@ -36,11 +36,13 @@ fun NoteReaderWebView(
     onOpenInternalLink: (String) -> Unit,
     onSelectTag: (String) -> Unit,
     onConsumedPendingHeading: () -> Unit,
+    onTapToEdit: (String?) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val currentOpenLink by rememberUpdatedState(onOpenInternalLink)
     val currentSelectTag by rememberUpdatedState(onSelectTag)
     val currentConsumedHeading by rememberUpdatedState(onConsumedPendingHeading)
+    val currentTapToEdit by rememberUpdatedState(onTapToEdit)
     val currentRootPath by rememberUpdatedState(vaultRootPath)
     val currentPendingHeading by rememberUpdatedState(pendingHeading)
 
@@ -67,6 +69,10 @@ fun NoteReaderWebView(
                                 }
                                 "tag" -> {
                                     url.getQueryParameter("name")?.let { currentSelectTag(it) }
+                                }
+                                "edit" -> {
+                                    val hint = url.getQueryParameter("hint")?.trim()?.takeIf { it.isNotEmpty() }
+                                    currentTapToEdit(hint)
                                 }
                             }
                             return true

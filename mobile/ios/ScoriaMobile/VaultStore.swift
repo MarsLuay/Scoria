@@ -484,6 +484,7 @@ final class VaultStore: ObservableObject {
     @Published private(set) var editorSelectionStartUTF16 = 0
     @Published private(set) var editorSelectionEndUTF16 = 0
     @Published private(set) var editorProgrammaticVersion = 0
+    @Published private(set) var editorFocusVersion = 0
     @Published private(set) var recentVaultName: String?
     @Published private(set) var isLoading = false
     @Published var errorMessage: String?
@@ -766,21 +767,58 @@ final class VaultStore: ObservableObject {
         }
     }
 
-    func enterEditMode() {
+    func enterEditMode(focusHint: String? = nil, placeCaretAtEnd: Bool = true) {
         guard let path = activeNote?.path else { return }
         errorMessage = nil
         Task {
             do {
-                let state = try await worker.openEditor(at: path)
+                var state = try await worker.openEditor(at: path)
+                let caretOffset = Self.resolvedCaretUTF16(
+                    in: state.text,
+                    hint: focusHint,
+                    fallbackOffset: state.selStartUtf16,
+                    placeAtEnd: placeCaretAtEnd
+                )
+                if caretOffset != state.selStartUtf16 || caretOffset != state.selEndUtf16 {
+                    state = try await worker.syncEditor(text: state.text, selStart: caretOffset, selEnd: caretOffset)
+                }
                 self.editorState = state
-                self.editorSelectionStartUTF16 = state.selStartUtf16
-                self.editorSelectionEndUTF16 = state.selEndUtf16
+                self.editorSelectionStartUTF16 = caretOffset
+                self.editorSelectionEndUTF16 = caretOffset
                 self.editorProgrammaticVersion += 1
+                self.editorFocusVersion += 1
                 self.isEditing = true
             } catch {
                 self.errorMessage = error.localizedDescription
             }
         }
+    }
+
+    nonisolated static func resolvedCaretUTF16(
+        in text: String,
+        hint: String?,
+        fallbackOffset: Int,
+        placeAtEnd: Bool
+    ) -> Int {
+        let ns = text as NSString
+        if let hint = hint?.trimmingCharacters(in: .whitespacesAndNewlines), !hint.isEmpty {
+            let needle = String(hint.prefix(80))
+            let match = ns.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive])
+            if match.location != NSNotFound {
+                let lineRange = ns.lineRange(for: NSRange(location: match.location, length: 0))
+                var lineEnd = NSMaxRange(lineRange)
+                while lineEnd > match.location {
+                    let ch = ns.character(at: lineEnd - 1)
+                    if ch == 10 || ch == 13 {
+                        lineEnd -= 1
+                    } else {
+                        break
+                    }
+                }
+                return lineEnd
+            }
+        }
+        return placeAtEnd ? ns.length : max(0, min(fallbackOffset, ns.length))
     }
 
     func saveCurrentEdit() {
@@ -1206,6 +1244,7 @@ final class VaultStore: ObservableObject {
                 self.editorSelectionStartUTF16 = editor.selStartUtf16
                 self.editorSelectionEndUTF16 = editor.selEndUtf16
                 self.editorProgrammaticVersion += 1
+                self.editorFocusVersion += 1
                 self.isEditing = true
             } catch {
                 self.errorMessage = error.localizedDescription
@@ -1273,6 +1312,7 @@ final class VaultStore: ObservableObject {
                 self.editorSelectionStartUTF16 = updated.selStartUtf16
                 self.editorSelectionEndUTF16 = updated.selEndUtf16
                 self.editorProgrammaticVersion += 1
+                self.editorFocusVersion += 1
                 self.isEditing = true
             } catch {
                 self.errorMessage = error.localizedDescription

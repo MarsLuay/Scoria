@@ -1098,6 +1098,9 @@ private struct ReaderBodyPane: View {
                 },
                 onConsumedPendingHeading: {
                     store.pendingHeadingScroll = nil
+                },
+                onTapToEdit: { hint in
+                    store.enterEditMode(focusHint: hint, placeCaretAtEnd: true)
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)

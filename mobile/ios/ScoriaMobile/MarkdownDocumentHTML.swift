@@ -86,6 +86,7 @@ enum MarkdownDocumentHTML {
           }
           main.note-reader {
             \(maxWidthRule)
+            min-height: 100vh;
             margin: 0 auto;
             padding: max(\(topPadPx)px, calc(env(safe-area-inset-top, 0px) + 58px)) 20px max(\(bottomPadPx)px, calc(env(safe-area-inset-bottom, 0px) + 88px)) 20px;
           }
@@ -335,22 +336,36 @@ enum MarkdownDocumentHTML {
 
           document.addEventListener('click', function (ev) {
             var anchor = ev.target && ev.target.closest ? ev.target.closest('a') : null;
-            if (!anchor) return;
-            if (anchor.classList.contains('internal-link')) {
-              ev.preventDefault();
-              var target = anchor.getAttribute('data-href') || anchor.getAttribute('href') || '';
-              if (target.startsWith('#')) {
-                window.scoriaScrollToHeading(target.slice(1));
+            if (anchor) {
+              if (anchor.classList.contains('internal-link')) {
+                ev.preventDefault();
+                var target = anchor.getAttribute('data-href') || anchor.getAttribute('href') || '';
+                if (target.startsWith('#')) {
+                  window.scoriaScrollToHeading(target.slice(1));
+                  return;
+                }
+                window.location.href = 'scoria-nav://internal?href=' + encodeURIComponent(target);
                 return;
               }
-              window.location.href = 'scoria-nav://internal?href=' + encodeURIComponent(target);
+              if (anchor.classList.contains('tag')) {
+                ev.preventDefault();
+                var tag = anchor.textContent || anchor.getAttribute('href') || '';
+                window.location.href = 'scoria-nav://tag?name=' + encodeURIComponent(tag);
+              }
               return;
             }
-            if (anchor.classList.contains('tag')) {
-              ev.preventDefault();
-              var tag = anchor.textContent || anchor.getAttribute('href') || '';
-              window.location.href = 'scoria-nav://tag?name=' + encodeURIComponent(tag);
+            if (ev.target && ev.target.closest && ev.target.closest('summary, details > summary, input, button, select, textarea')) {
+              return;
             }
+            var sel = window.getSelection ? window.getSelection().toString() : '';
+            if (sel && sel.trim().length > 0) {
+              return;
+            }
+            var block = ev.target && ev.target.closest
+              ? ev.target.closest('p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, td, th, .inline-title')
+              : null;
+            var hint = block ? (block.textContent || '').trim().slice(0, 120) : '';
+            window.location.href = 'scoria-nav://edit?hint=' + encodeURIComponent(hint);
           });
 
           window.scoriaScrollToHeading = function (rawHeading) {

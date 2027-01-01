@@ -88,6 +88,23 @@ final class ScoriaBridgeTests: XCTestCase {
         )
         XCTAssertTrue(insetWrapped.contains("max(117px,"))
         XCTAssertTrue(insetWrapped.contains("max(122px,"))
+        XCTAssertTrue(insetWrapped.contains("scoria-nav://edit?hint="))
+
+        let caretInHeading = VaultStore.resolvedCaretUTF16(
+            in: "# Welcome\n\nHello Scoria\n",
+            hint: "Welcome",
+            fallbackOffset: 0,
+            placeAtEnd: true
+        )
+        XCTAssertEqual(caretInHeading, 9)
+
+        let caretAtEnd = VaultStore.resolvedCaretUTF16(
+            in: "# Welcome\n\nHello Scoria\n",
+            hint: nil,
+            fallbackOffset: 0,
+            placeAtEnd: true
+        )
+        XCTAssertEqual(caretAtEnd, 24)
     }
 
     func testEditorPreservesCrlfAndBomAcrossToolbarEditsAndUndoRedo() throws {
