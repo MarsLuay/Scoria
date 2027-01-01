@@ -88,6 +88,7 @@ enum Commands {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    ensure_crypto_provider();
     let _ = isideload::init();
     let cli = Cli::parse();
 
@@ -155,8 +156,15 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
+fn ensure_crypto_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::ensure_crypto_provider;
     use crate::device::{AttachedDevice, choose_device, deduplicate_devices};
     use crate::sideload::{default_anisette_url, redact_email, saved_password_account};
 
@@ -206,5 +214,15 @@ mod tests {
             "apple_id_password:alice@example.com"
         );
         assert!(!default_anisette_url().is_empty());
+    }
+
+    #[tokio::test]
+    async fn apple_account_builder_constructs_reqwest_clients_after_crypto_init() {
+        ensure_crypto_provider();
+        assert!(rustls::crypto::CryptoProvider::get_default().is_some());
+        let account = isideload::auth::builder::AppleAccountBuilder::new("alice@example.com")
+            .build()
+            .await;
+        assert!(account.is_ok(), "unexpected error: {:?}", account.err());
     }
 }
