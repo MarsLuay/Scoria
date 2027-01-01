@@ -262,6 +262,35 @@ pub unsafe extern "C" fn scoria_mobile_create_note(
     }
 }
 
+/// Creates a folder at `rel_path_utf8`. Fails if it already exists.
+///
+/// # Safety
+/// `vault` must be `NULL` or a live exclusive handle from `scoria_mobile_open`;
+/// `rel_path_utf8` must be `NULL` or a valid NUL-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_create_folder(
+    vault: *mut MobileVault,
+    rel_path_utf8: *const c_char,
+) -> bool {
+    let Some(vault) = vault.as_mut() else {
+        set_last_error("null vault handle");
+        return false;
+    };
+    let Ok(rel) = read_c_str(rel_path_utf8, "rel_path_utf8") else {
+        return false;
+    };
+    match vault.create_folder(rel) {
+        Ok(()) => {
+            clear_last_error();
+            true
+        }
+        Err(err) => {
+            set_last_error(err.to_string());
+            false
+        }
+    }
+}
+
 /// Resolves a wikilink or note path from `source_path_utf8`, returning `NULL`
 /// when unresolved.
 ///
@@ -526,6 +555,71 @@ pub unsafe extern "C" fn scoria_mobile_theme_css(vault: *const MobileVault) -> *
     into_c_string(vault.theme_css())
 }
 
+/// Returns JSON array (`Vec<BookmarkEntry>`) from `.obsidian/bookmarks.json`.
+///
+/// # Safety
+/// `vault` must be `NULL` or a live handle from `scoria_mobile_open`.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_bookmarks_json(vault: *const MobileVault) -> *mut c_char {
+    let Some(vault) = vault.as_ref() else {
+        set_last_error("null vault handle");
+        return ptr::null_mut();
+    };
+    to_json_c_string(&vault.list_bookmarks())
+}
+
+/// Toggles a top-level file bookmark for `rel_path_utf8` and returns updated JSON (`Vec<BookmarkEntry>`).
+///
+/// # Safety
+/// `vault` must be `NULL` or a live exclusive handle from `scoria_mobile_open`;
+/// `rel_path_utf8` must be `NULL` or a valid NUL-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_toggle_file_bookmark_json(
+    vault: *mut MobileVault,
+    rel_path_utf8: *const c_char,
+) -> *mut c_char {
+    let Some(vault) = vault.as_mut() else {
+        set_last_error("null vault handle");
+        return ptr::null_mut();
+    };
+    let Ok(rel) = read_c_str(rel_path_utf8, "rel_path_utf8") else {
+        return ptr::null_mut();
+    };
+    match vault.toggle_file_bookmark(rel) {
+        Ok(items) => to_json_c_string(&items),
+        Err(err) => {
+            set_last_error(err.to_string());
+            ptr::null_mut()
+        }
+    }
+}
+
+/// Returns JSON array (`Vec<VaultPropertyEntry>`) listing all vault properties.
+///
+/// # Safety
+/// `vault` must be `NULL` or a live handle from `scoria_mobile_open`.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_properties_json(vault: *const MobileVault) -> *mut c_char {
+    let Some(vault) = vault.as_ref() else {
+        set_last_error("null vault handle");
+        return ptr::null_mut();
+    };
+    to_json_c_string(&vault.list_all_properties())
+}
+
+/// Returns JSON array (`Vec<VaultTagEntry>`) listing all vault tags.
+///
+/// # Safety
+/// `vault` must be `NULL` or a live handle from `scoria_mobile_open`.
+#[no_mangle]
+pub unsafe extern "C" fn scoria_mobile_tags_json(vault: *const MobileVault) -> *mut c_char {
+    let Some(vault) = vault.as_ref() else {
+        set_last_error("null vault handle");
+        return ptr::null_mut();
+    };
+    to_json_c_string(&vault.list_tags())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -610,6 +704,33 @@ mod tests {
             let css = CStr::from_ptr(css_ptr).to_str().unwrap();
             assert!(css.contains("--font-text-size: 19px;"));
             scoria_mobile_string_free(css_ptr);
+
+            let toggled_ptr = scoria_mobile_toggle_file_bookmark_json(vault, note_c.as_ptr());
+            assert!(!toggled_ptr.is_null());
+            let toggled_json = CStr::from_ptr(toggled_ptr).to_str().unwrap();
+            assert!(toggled_json.contains("Notes/Target.md"));
+            scoria_mobile_string_free(toggled_ptr);
+
+            let bm_ptr = scoria_mobile_bookmarks_json(vault);
+            assert!(!bm_ptr.is_null());
+            let bm_json = CStr::from_ptr(bm_ptr).to_str().unwrap();
+            assert!(bm_json.contains("Notes/Target.md"));
+            scoria_mobile_string_free(bm_ptr);
+
+            let props_ptr = scoria_mobile_properties_json(vault);
+            assert!(!props_ptr.is_null());
+            let props_json = CStr::from_ptr(props_ptr).to_str().unwrap();
+            assert!(props_json.contains("\"name\":\"title\""));
+            scoria_mobile_string_free(props_ptr);
+
+            let tags_ptr = scoria_mobile_tags_json(vault);
+            assert!(!tags_ptr.is_null());
+            let tags_json = CStr::from_ptr(tags_ptr).to_str().unwrap();
+            assert!(tags_json.contains("\"name\":\"guide\""));
+            scoria_mobile_string_free(tags_ptr);
+
+            let folder_c = CString::new("Projects/Sub").unwrap();
+            assert!(scoria_mobile_create_folder(vault, folder_c.as_ptr()));
 
             scoria_mobile_free(vault);
         }

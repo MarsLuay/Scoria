@@ -35,6 +35,10 @@ bool scoria_mobile_create_note(
     const char *rel_path_utf8,
     const char *content_utf8
 );
+bool scoria_mobile_create_folder(
+    ScoriaMobileVault *vault,
+    const char *rel_path_utf8
+);
 
 char *scoria_mobile_resolve_link(
     const ScoriaMobileVault *vault,
@@ -79,6 +83,14 @@ char *scoria_mobile_update_settings_json(
     const char *patch_json_utf8
 );
 char *scoria_mobile_theme_css(const ScoriaMobileVault *vault);
+
+char *scoria_mobile_bookmarks_json(const ScoriaMobileVault *vault);
+char *scoria_mobile_toggle_file_bookmark_json(
+    ScoriaMobileVault *vault,
+    const char *rel_path_utf8
+);
+char *scoria_mobile_properties_json(const ScoriaMobileVault *vault);
+char *scoria_mobile_tags_json(const ScoriaMobileVault *vault);
 
 #ifdef __cplusplus
 }

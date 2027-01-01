@@ -6,6 +6,7 @@ struct ContentView: View {
     @State private var showingFolderPicker = false
     @State private var showingTabsSheet = false
     @State private var newNoteTitle = ""
+    @State private var newFolderPath = ""
 
     var body: some View {
         Group {
@@ -16,11 +17,13 @@ struct ContentView: View {
                     showingTabsSheet: $showingTabsSheet,
                     onPickAnotherVault: { showingFolderPicker = true }
                 )
+                .tint(Color.primary)
             } else {
                 WelcomeVaultView(
                     store: store,
                     onOpenPicker: { showingFolderPicker = true }
                 )
+                .tint(store.resolvedAccentColor)
             }
         }
         .sheet(isPresented: $showingFolderPicker) {
@@ -37,20 +40,24 @@ struct ContentView: View {
         }
         .sheet(item: $store.selectedFile) { entry in
             FileMetadataSheet(entry: entry)
+                .tint(store.resolvedAccentColor)
         }
         .sheet(isPresented: $showingTabsSheet) {
             TabsSwitcherSheet(store: store, isPresented: $showingTabsSheet)
+                .tint(store.resolvedAccentColor)
         }
         .sheet(isPresented: $store.showingQuickSwitcher) {
             QuickSwitcherSheet(store: store)
+                .tint(store.resolvedAccentColor)
         }
         .sheet(isPresented: $store.showingCommandPalette) {
             CommandPaletteSheet(store: store)
+                .tint(store.resolvedAccentColor)
         }
         .sheet(isPresented: $store.showingSettings) {
             SettingsSheetView(store: store)
+                .tint(store.resolvedAccentColor)
         }
-        .tint(store.resolvedAccentColor)
         .preferredColorScheme(store.resolvedColorScheme)
         .alert("New Note", isPresented: $store.showingNewNotePrompt) {
             TextField("Note title or path", text: $newNoteTitle)
@@ -64,6 +71,19 @@ struct ContentView: View {
             }
         } message: {
             Text("Creates a new Markdown file in the vault.")
+        }
+        .alert("New Folder", isPresented: $store.showingNewFolderPrompt) {
+            TextField("Folder name or path", text: $newFolderPath)
+            Button("Cancel", role: .cancel) {
+                newFolderPath = ""
+            }
+            Button("Create") {
+                let path = newFolderPath
+                newFolderPath = ""
+                store.createFolder(rawPath: path)
+            }
+        } message: {
+            Text("Creates a new folder in the vault.")
         }
     }
 }
@@ -348,6 +368,11 @@ private struct VaultWorkspaceShell: View {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
+    private func revealActiveFileIfNeeded() {
+        guard store.autoRevealActiveFile, let path = store.activeNote?.path else { return }
+        expandedFolders.formUnion(VaultStore.ancestorFolderPaths(for: path))
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let drawerWidth = min(340, max(280, proxy.size.width * 0.84))
@@ -530,6 +555,12 @@ private struct VaultWorkspaceShell: View {
                     }
                 )
             )
+            .onChange(of: store.activeNote?.path) { _ in
+                revealActiveFileIfNeeded()
+            }
+            .onChange(of: store.autoRevealActiveFile) { _ in
+                revealActiveFileIfNeeded()
+            }
         }
     }
 }
@@ -986,6 +1017,22 @@ private struct NavigationDrawerView: View {
             .padding(.bottom, 12)
 
             switch store.drawerTab {
+            case .bookmarks:
+                DrawerBookmarksView(
+                    store: store,
+                    expandedFolders: $expandedFolders,
+                    onCloseDrawer: onCloseDrawer
+                )
+
+            case .allProperties:
+                DrawerPropertiesView(store: store)
+
+            case .tags:
+                DrawerTagsView(store: store)
+
+            case .search:
+                DrawerSearchView(store: store)
+
             case .files:
                 if showingFileFilter || isSearchingFiles {
                     HStack(spacing: 8) {
@@ -1038,9 +1085,6 @@ private struct NavigationDrawerView: View {
                 .refreshable {
                     store.refresh()
                 }
-
-            case .search:
-                DrawerSearchView(store: store)
             }
 
             HStack(spacing: 12) {
@@ -1049,11 +1093,10 @@ private struct NavigationDrawerView: View {
                         Button {
                             store.drawerTab = tab
                         } label: {
-                            if store.drawerTab == tab {
-                                Label(tab.rawValue, systemImage: "checkmark")
-                            } else {
-                                Text(tab.rawValue)
-                            }
+                            Label(
+                                tab.rawValue,
+                                systemImage: store.drawerTab == tab ? "checkmark" : drawerTabIcon(for: tab)
+                            )
                         }
                     }
                 } label: {
@@ -1073,37 +1116,91 @@ private struct NavigationDrawerView: View {
 
                 Menu {
                     Button {
-                        store.showingNewNotePrompt = true
+                        onCloseDrawer()
                     } label: {
-                        Label("New note", systemImage: "square.and.pencil")
-                    }
-                    Button {
-                        if store.drawerTab != .files {
-                            store.drawerTab = .files
-                        }
-                        showingFileFilter.toggle()
-                        if !showingFileFilter {
-                            store.searchText = ""
-                        }
-                    } label: {
-                        Label(
-                            showingFileFilter ? "Hide file filter" : "Filter files",
-                            systemImage: "line.3.horizontal.decrease.circle"
-                        )
-                    }
-                    Button {
-                        store.refresh()
-                    } label: {
-                        Label("Refresh Vault", systemImage: "arrow.clockwise")
-                    }
-                    Button(action: onPickAnotherVault) {
-                        Label("Open Another Vault...", systemImage: "folder.badge.plus")
+                        Label("Close", systemImage: "xmark")
                     }
                     Divider()
-                    Button(role: .destructive) {
-                        store.closeVault()
-                    } label: {
-                        Label("Close Vault", systemImage: "xmark.circle")
+                    if store.drawerTab == .files {
+                        Button {
+                            showingFileFilter.toggle()
+                            if !showingFileFilter {
+                                store.searchText = ""
+                            }
+                        } label: {
+                            Label(
+                                showingFileFilter ? "Hide search filter" : "Show search filter",
+                                systemImage: "magnifyingglass"
+                            )
+                        }
+                        Button {
+                            if expandedFolders.isEmpty {
+                                expandedFolders = Set(store.listing?.folders ?? [])
+                            } else {
+                                expandedFolders.removeAll()
+                            }
+                        } label: {
+                            Label(
+                                expandedFolders.isEmpty ? "Expand all" : "Collapse all",
+                                systemImage: expandedFolders.isEmpty
+                                    ? "rectangle.expand.vertical"
+                                    : "rectangle.compress.vertical"
+                            )
+                        }
+                        Button {
+                            store.autoRevealActiveFile.toggle()
+                        } label: {
+                            Label(
+                                "Auto-reveal current file",
+                                systemImage: store.autoRevealActiveFile ? "checkmark" : "scope"
+                            )
+                        }
+                        Menu {
+                            ForEach(FileSortOrder.allCases) { order in
+                                Button {
+                                    store.setFileSortOrder(order)
+                                } label: {
+                                    if store.fileSortOrder == order {
+                                        Label(order.rawValue, systemImage: "checkmark")
+                                    } else {
+                                        Text(order.rawValue)
+                                    }
+                                }
+                            }
+                        } label: {
+                            Label("Sort", systemImage: "arrow.up.arrow.down")
+                        }
+                        Button {
+                            store.showingNewFolderPrompt = true
+                        } label: {
+                            Label("New folder", systemImage: "folder.badge.plus")
+                        }
+                        Button {
+                            store.showingNewNotePrompt = true
+                        } label: {
+                            Label("New note", systemImage: "square.and.pencil")
+                        }
+                    } else {
+                        if store.drawerTab == .bookmarks, store.activeNote != nil {
+                            Button {
+                                store.toggleBookmarkForActiveNote()
+                            } label: {
+                                Label(
+                                    store.isActiveNoteBookmarked ? "Remove bookmark" : "Bookmark current note",
+                                    systemImage: store.isActiveNoteBookmarked ? "bookmark.slash" : "bookmark"
+                                )
+                            }
+                        }
+                        Button {
+                            store.refresh()
+                        } label: {
+                            Label("Refresh", systemImage: "arrow.clockwise")
+                        }
+                        Button {
+                            store.showingNewNotePrompt = true
+                        } label: {
+                            Label("New note", systemImage: "square.and.pencil")
+                        }
                     }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -1131,6 +1228,16 @@ private struct NavigationDrawerView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 10)
+        }
+    }
+
+    private func drawerTabIcon(for tab: DrawerTab) -> String {
+        switch tab {
+        case .bookmarks: return "bookmark"
+        case .allProperties: return "list.bullet.rectangle"
+        case .tags: return "number"
+        case .search: return "magnifyingglass"
+        case .files: return "folder"
         }
     }
 }
@@ -1280,12 +1387,16 @@ private struct VaultTreeRow: View {
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
         case let .file(entry):
-            FileRowButton(entry: entry, subtitle: nil, isSelected: entry.path == activePath) {
+            FileRowButton(
+                entry: entry,
+                subtitle: nil,
+                isSelected: activePath.map { entry.path.caseInsensitiveCompare($0) == .orderedSame } ?? false
+            ) {
                 onSelectFile(entry)
             }
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
-            .listRowInsets(EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10))
+            .listRowInsets(EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8))
         }
     }
 }
@@ -1325,7 +1436,7 @@ private struct FileRowButton: View {
 
                 Spacer()
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 10)
             .padding(.vertical, 9)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)

@@ -223,6 +223,37 @@ struct CommandItem: Codable, Equatable, Identifiable {
     }
 }
 
+struct BookmarkEntry: Codable, Equatable {
+    let kind: String
+    let title: String
+    let path: String?
+    let subpath: String?
+    let query: String?
+    let url: String?
+    let items: [BookmarkEntry]
+}
+
+struct VaultPropertyEntry: Codable, Equatable, Identifiable {
+    let name: String
+    let valueType: String
+    let count: Int
+
+    var id: String { name.lowercased() }
+
+    enum CodingKeys: String, CodingKey {
+        case name
+        case valueType = "value_type"
+        case count
+    }
+}
+
+struct VaultTagEntry: Codable, Equatable, Identifiable {
+    let name: String
+    let count: Int
+
+    var id: String { name.lowercased() }
+}
+
 struct MobileSettings: Codable, Equatable {
     var theme: String
     var cssTheme: String?
@@ -479,6 +510,15 @@ final class ScoriaVaultSession {
         }
     }
 
+    func createFolder(at relativePath: String) throws {
+        let ok = relativePath.withCString { cPath in
+            scoria_mobile_create_folder(handle, cPath)
+        }
+        if !ok {
+            throw ScoriaBridge.lastError(fallback: "Unable to create folder \(relativePath)")
+        }
+    }
+
     func settings() throws -> MobileSettings {
         try ScoriaBridge.decodeJSON(
             scoria_mobile_settings_json(handle),
@@ -503,6 +543,36 @@ final class ScoriaVaultSession {
         try ScoriaBridge.takeOwnedString(
             scoria_mobile_theme_css(handle),
             fallbackError: "Unable to read vault theme CSS"
+        )
+    }
+
+    func listBookmarks() throws -> [BookmarkEntry] {
+        try ScoriaBridge.decodeJSON(
+            scoria_mobile_bookmarks_json(handle),
+            fallbackError: "Unable to read bookmarks"
+        )
+    }
+
+    func toggleFileBookmark(at relativePath: String) throws -> [BookmarkEntry] {
+        try relativePath.withCString { cPath in
+            try ScoriaBridge.decodeJSON(
+                scoria_mobile_toggle_file_bookmark_json(handle, cPath),
+                fallbackError: "Unable to update bookmark"
+            )
+        }
+    }
+
+    func listAllProperties() throws -> [VaultPropertyEntry] {
+        try ScoriaBridge.decodeJSON(
+            scoria_mobile_properties_json(handle),
+            fallbackError: "Unable to read vault properties"
+        )
+    }
+
+    func listTags() throws -> [VaultTagEntry] {
+        try ScoriaBridge.decodeJSON(
+            scoria_mobile_tags_json(handle),
+            fallbackError: "Unable to read vault tags"
         )
     }
 }

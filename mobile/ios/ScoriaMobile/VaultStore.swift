@@ -42,8 +42,20 @@ enum VaultLocationSource: String, CaseIterable, Identifiable {
 }
 
 enum DrawerTab: String, CaseIterable, Identifiable {
-    case files = "Files"
+    case bookmarks = "Bookmarks"
+    case allProperties = "All properties"
+    case tags = "Tags"
     case search = "Search"
+    case files = "Files"
+
+    var id: String { rawValue }
+}
+
+enum FileSortOrder: String, CaseIterable, Identifiable {
+    case nameAsc = "File name (A to Z)"
+    case nameDesc = "File name (Z to A)"
+    case modifiedDesc = "Modified time (new to old)"
+    case modifiedAsc = "Modified time (old to new)"
 
     var id: String { rawValue }
 }
@@ -94,15 +106,42 @@ enum VaultTreeBuilder {
             self.name = name
         }
 
-        func freeze() -> VaultFolderNode {
-            let childFolders = subfolderOrder.compactMap { subfolders[$0]?.freeze() }
-            let fileCount = files.count + childFolders.reduce(0) { $0 + $1.totalFiles }
-            let children = childFolders.map(VaultTreeNode.folder) + files.map(VaultTreeNode.file)
+        func freeze(sortOrder: FileSortOrder) -> VaultFolderNode {
+            let childFolders: [VaultFolderNode] = subfolderOrder
+                .compactMap { subfolders[$0]?.freeze(sortOrder: sortOrder) }
+                .sorted { lhs, rhs in
+                    switch sortOrder {
+                    case .nameAsc, .modifiedDesc, .modifiedAsc:
+                        return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+                    case .nameDesc:
+                        return lhs.name.localizedStandardCompare(rhs.name) == .orderedDescending
+                    }
+                }
+            let sortedFiles: [FileEntry] = files.sorted { lhs, rhs in
+                switch sortOrder {
+                case .nameAsc:
+                    return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+                case .nameDesc:
+                    return lhs.name.localizedStandardCompare(rhs.name) == .orderedDescending
+                case .modifiedDesc:
+                    if lhs.mtimeMs != rhs.mtimeMs {
+                        return lhs.mtimeMs > rhs.mtimeMs
+                    }
+                    return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+                case .modifiedAsc:
+                    if lhs.mtimeMs != rhs.mtimeMs {
+                        return lhs.mtimeMs < rhs.mtimeMs
+                    }
+                    return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+                }
+            }
+            let fileCount = sortedFiles.count + childFolders.reduce(0) { $0 + $1.totalFiles }
+            let children = childFolders.map(VaultTreeNode.folder) + sortedFiles.map(VaultTreeNode.file)
             return VaultFolderNode(path: path, name: name, children: children, totalFiles: fileCount)
         }
     }
 
-    static func build(from listing: VaultListing) -> [VaultTreeNode] {
+    static func build(from listing: VaultListing, sortOrder: FileSortOrder = .nameAsc) -> [VaultTreeNode] {
         let root = MutableFolder(path: "", name: "")
 
         func ensureFolder(_ path: String) -> MutableFolder {
@@ -134,7 +173,7 @@ enum VaultTreeBuilder {
             folder.files.append(entry)
         }
 
-        return root.freeze().children
+        return root.freeze(sortOrder: sortOrder).children
     }
 }
 
@@ -192,13 +231,26 @@ struct NoteTab: Identifiable, Equatable {
 private actor VaultSessionWorker {
     private var session: ScoriaVaultSession?
 
-    func openVault(at path: String) throws -> (VaultInfo, VaultListing, [VaultTreeNode], NoteView?, MobileSettings, String) {
+    func openVault(at path: String, sortOrder: FileSortOrder = .nameAsc) throws -> (
+        VaultInfo,
+        VaultListing,
+        [VaultTreeNode],
+        NoteView?,
+        MobileSettings,
+        String,
+        [BookmarkEntry],
+        [VaultPropertyEntry],
+        [VaultTagEntry]
+    ) {
         let newSession = try ScoriaVaultSession(rootPath: path)
         let info = try newSession.info()
         let listing = try newSession.listFiles()
-        let tree = VaultTreeBuilder.build(from: listing)
+        let tree = VaultTreeBuilder.build(from: listing, sortOrder: sortOrder)
         let settings = try newSession.settings()
         let themeCss = try newSession.themeCss()
+        let bookmarks = (try? newSession.listBookmarks()) ?? []
+        let properties = (try? newSession.listAllProperties()) ?? []
+        let tags = (try? newSession.listTags()) ?? []
         let initialNote: NoteView?
         if let entryPath = Self.defaultEntryNotePath(from: listing) {
             initialNote = try? newSession.readNote(at: entryPath)
@@ -206,7 +258,22 @@ private actor VaultSessionWorker {
             initialNote = nil
         }
         self.session = newSession
-        return (info, listing, tree, initialNote, settings, themeCss)
+        return (info, listing, tree, initialNote, settings, themeCss, bookmarks, properties, tags)
+    }
+
+    func sidebarIndexes() -> ([BookmarkEntry], [VaultPropertyEntry], [VaultTagEntry]) {
+        guard let session else { return ([], [], []) }
+        let bookmarks = (try? session.listBookmarks()) ?? []
+        let properties = (try? session.listAllProperties()) ?? []
+        let tags = (try? session.listTags()) ?? []
+        return (bookmarks, properties, tags)
+    }
+
+    func toggleFileBookmark(at path: String) throws -> [BookmarkEntry] {
+        guard let session else {
+            throw ScoriaBridgeError.ffiError("No vault is currently open.")
+        }
+        return try session.toggleFileBookmark(at: path)
     }
 
     func updateSettings(_ patch: SettingsPatch) throws -> (VaultInfo, MobileSettings, String, String?) {
@@ -287,16 +354,27 @@ private actor VaultSessionWorker {
         return try session.commands(query, maxResults: 80)
     }
 
-    func createNote(at path: String, content: String) throws -> (VaultInfo, VaultListing, [VaultTreeNode], NoteView) {
+    func createNote(at path: String, content: String, sortOrder: FileSortOrder = .nameAsc) throws -> (VaultInfo, VaultListing, [VaultTreeNode], NoteView) {
         guard let session else {
             throw ScoriaBridgeError.ffiError("No vault is currently open.")
         }
         try session.createNote(at: path, content: content)
         let info = try session.info()
         let listing = try session.listFiles()
-        let tree = VaultTreeBuilder.build(from: listing)
+        let tree = VaultTreeBuilder.build(from: listing, sortOrder: sortOrder)
         let note = try session.readNote(at: path)
         return (info, listing, tree, note)
+    }
+
+    func createFolder(at path: String, sortOrder: FileSortOrder = .nameAsc) throws -> (VaultInfo, VaultListing, [VaultTreeNode]) {
+        guard let session else {
+            throw ScoriaBridgeError.ffiError("No vault is currently open.")
+        }
+        try session.createFolder(at: path)
+        let info = try session.info()
+        let listing = try session.listFiles()
+        let tree = VaultTreeBuilder.build(from: listing, sortOrder: sortOrder)
+        return (info, listing, tree)
     }
 
     func close() {
@@ -339,8 +417,14 @@ final class VaultStore: ObservableObject {
     @Published var pendingHeadingScroll: String?
     @Published var isDrawerOpen = false
     @Published var drawerTab: DrawerTab = .files
+    @Published var fileSortOrder: FileSortOrder = .nameAsc
+    @Published var autoRevealActiveFile = false
     @Published var isRightDrawerOpen = false
     @Published var inspectorPanel: InspectorPanel = .backlinks
+
+    @Published private(set) var bookmarks: [BookmarkEntry] = []
+    @Published private(set) var vaultProperties: [VaultPropertyEntry] = []
+    @Published private(set) var vaultTags: [VaultTagEntry] = []
 
     @Published var vaultSearchQuery = ""
     @Published private(set) var vaultSearchHits: [SearchHit] = []
@@ -355,6 +439,7 @@ final class VaultStore: ObservableObject {
     @Published private(set) var commandItems: [CommandItem] = []
 
     @Published var showingNewNotePrompt = false
+    @Published var showingNewFolderPrompt = false
     @Published var showingSettings = false
     @Published var selectedLanguage: AppLanguage
     @Published private(set) var settings: MobileSettings?
@@ -577,6 +662,9 @@ final class VaultStore: ObservableObject {
         showingSettings = false
         settings = nil
         themeCss = ""
+        bookmarks = []
+        vaultProperties = []
+        vaultTags = []
         errorMessage = nil
         Task {
             await worker.close()
@@ -615,6 +703,9 @@ final class VaultStore: ObservableObject {
             do {
                 let savedNote = try await worker.saveEditor()
                 self.activeNote = savedNote
+                let (_, properties, tags) = await worker.sidebarIndexes()
+                self.vaultProperties = properties
+                self.vaultTags = tags
                 if var current = self.editorState {
                     current.dirty = false
                     self.editorState = current
@@ -633,6 +724,9 @@ final class VaultStore: ObservableObject {
                 let savedNote = try await worker.saveEditor()
                 await worker.closeEditor()
                 self.activeNote = savedNote
+                let (_, properties, tags) = await worker.sidebarIndexes()
+                self.vaultProperties = properties
+                self.vaultTags = tags
                 self.isEditing = false
                 self.editorState = nil
             } catch {
@@ -737,6 +831,45 @@ final class VaultStore: ObservableObject {
         }
     }
 
+    func setFileSortOrder(_ order: FileSortOrder) {
+        fileSortOrder = order
+        if let listing {
+            treeNodes = VaultTreeBuilder.build(from: listing, sortOrder: order)
+        }
+    }
+
+    static func ancestorFolderPaths(for relativePath: String) -> Set<String> {
+        let components = relativePath.split(separator: "/").dropLast().map(String.init)
+        var result: Set<String> = []
+        var accumulated = ""
+        for component in components {
+            accumulated = accumulated.isEmpty ? component : "\(accumulated)/\(component)"
+            result.insert(accumulated)
+        }
+        return result
+    }
+
+    func createFolder(rawPath: String, onCreated: ((Set<String>) -> Void)? = nil) {
+        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !trimmed.isEmpty else { return }
+        errorMessage = nil
+        let sortOrder = fileSortOrder
+        Task {
+            do {
+                let (info, listing, tree) = try await worker.createFolder(at: trimmed, sortOrder: sortOrder)
+                self.sessionInfo = info
+                self.listing = listing
+                self.treeNodes = tree
+                var toExpand = Self.ancestorFolderPaths(for: "\(trimmed)/_")
+                toExpand.insert(trimmed)
+                onCreated?(toExpand)
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
     func openSearchDrawer(initialQuery: String? = nil) {
         isRightDrawerOpen = false
         drawerTab = .search
@@ -744,6 +877,39 @@ final class VaultStore: ObservableObject {
         if let initialQuery {
             runVaultSearch(initialQuery)
         }
+    }
+
+    var isActiveNoteBookmarked: Bool {
+        guard let activePath = activeNote?.path else { return false }
+        return bookmarks.contains {
+            $0.kind == "file" &&
+                $0.subpath == nil &&
+                ($0.path?.caseInsensitiveCompare(activePath) == .orderedSame)
+        }
+    }
+
+    func toggleBookmarkForActiveNote() {
+        guard let path = activeNote?.path else { return }
+        Task {
+            do {
+                self.bookmarks = try await worker.toggleFileBookmark(at: path)
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func openPropertySearch(_ propertyName: String) {
+        let escaped = propertyName.replacingOccurrences(of: "\"", with: "\\\"")
+        let query = propertyName.contains(where: { $0.isWhitespace || $0 == ":" || $0 == "]" || $0 == "\"" })
+            ? "[\"\(escaped)\"]"
+            : "[\(propertyName)]"
+        openSearchDrawer(initialQuery: query)
+    }
+
+    func openTagSearch(_ tagName: String) {
+        let normalized = tagName.hasPrefix("#") ? String(tagName.dropFirst()) : tagName
+        openSearchDrawer(initialQuery: "tag:#\(normalized)")
     }
 
     func openRightSideView(_ panel: InspectorPanel) {
@@ -766,7 +932,8 @@ final class VaultStore: ObservableObject {
                     _ = try await worker.saveEditor()
                     await worker.closeEditor()
                 }
-                let (info, listing, tree, note) = try await worker.createNote(at: path, content: body)
+                let sortOrder = self.fileSortOrder
+                let (info, listing, tree, note) = try await worker.createNote(at: path, content: body, sortOrder: sortOrder)
                 self.sessionInfo = info
                 self.listing = listing
                 self.treeNodes = tree
@@ -1017,12 +1184,16 @@ final class VaultStore: ObservableObject {
                     self.isEditing = false
                     self.editorState = nil
                 }
-                let (info, listing, tree, initialNote, settings, css) = try await worker.openVault(at: path)
+                let sortOrder = self.fileSortOrder
+                let (info, listing, tree, initialNote, settings, css, bookmarks, properties, tags) = try await worker.openVault(at: path, sortOrder: sortOrder)
                 self.sessionInfo = info
                 self.listing = listing
                 self.treeNodes = tree
                 self.settings = settings
                 self.themeCss = css
+                self.bookmarks = bookmarks
+                self.vaultProperties = properties
+                self.vaultTags = tags
                 self.recentVaultName = info.name
                 self.isLoading = false
 

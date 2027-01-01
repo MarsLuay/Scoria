@@ -350,3 +350,79 @@ Java_cc_scoria_mobile_ScoriaNative_nativeThemeCss(JNIEnv *env, jclass clazz, jlo
         scoria_mobile_theme_css((const ScoriaMobileVault *)(intptr_t)handle)
     );
 }
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeBookmarksJson(JNIEnv *env, jclass clazz, jlong handle) {
+    (void)clazz;
+    if (handle == 0) {
+        return NULL;
+    }
+    return take_owned_string(
+        env,
+        scoria_mobile_bookmarks_json((const ScoriaMobileVault *)(intptr_t)handle)
+    );
+}
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeToggleFileBookmarkJson(
+    JNIEnv *env,
+    jclass clazz,
+    jlong handle,
+    jstring rel_path
+) {
+    (void)clazz;
+    if (handle == 0 || rel_path == NULL) {
+        return NULL;
+    }
+    const char *c_rel = (*env)->GetStringUTFChars(env, rel_path, NULL);
+    if (c_rel == NULL) {
+        return NULL;
+    }
+    char *json = scoria_mobile_toggle_file_bookmark_json((ScoriaMobileVault *)(intptr_t)handle, c_rel);
+    (*env)->ReleaseStringUTFChars(env, rel_path, c_rel);
+    return take_owned_string(env, json);
+}
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativePropertiesJson(JNIEnv *env, jclass clazz, jlong handle) {
+    (void)clazz;
+    if (handle == 0) {
+        return NULL;
+    }
+    return take_owned_string(
+        env,
+        scoria_mobile_properties_json((const ScoriaMobileVault *)(intptr_t)handle)
+    );
+}
+
+JNIEXPORT jboolean JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeCreateFolder(
+    JNIEnv *env,
+    jclass clazz,
+    jlong handle,
+    jstring rel_path
+) {
+    (void)clazz;
+    if (handle == 0 || rel_path == NULL) {
+        return JNI_FALSE;
+    }
+    const char *c_rel = (*env)->GetStringUTFChars(env, rel_path, NULL);
+    if (c_rel == NULL) {
+        return JNI_FALSE;
+    }
+    bool ok = scoria_mobile_create_folder((ScoriaMobileVault *)(intptr_t)handle, c_rel);
+    (*env)->ReleaseStringUTFChars(env, rel_path, c_rel);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeTagsJson(JNIEnv *env, jclass clazz, jlong handle) {
+    (void)clazz;
+    if (handle == 0) {
+        return NULL;
+    }
+    return take_owned_string(
+        env,
+        scoria_mobile_tags_json((const ScoriaMobileVault *)(intptr_t)handle)
+    );
+}

@@ -42,8 +42,18 @@ enum class VaultLocationSource {
 }
 
 enum class DrawerTab(val label: String) {
-    FILES("Files"),
+    BOOKMARKS("Bookmarks"),
+    ALL_PROPERTIES("All properties"),
+    TAGS("Tags"),
     SEARCH("Search"),
+    FILES("Files"),
+}
+
+enum class FileSortOrder(val label: String) {
+    NAME_ASC("File name (A to Z)"),
+    NAME_DESC("File name (Z to A)"),
+    MODIFIED_DESC("Modified time (new to old)"),
+    MODIFIED_ASC("Modified time (old to new)"),
 }
 
 enum class InspectorPanel(val label: String) {
@@ -87,6 +97,12 @@ data class VaultUiState(
     val treeNodes: List<VaultTreeNode> = emptyList(),
     val expandedFolders: Set<String> = emptySet(),
     val drawerTab: DrawerTab = DrawerTab.FILES,
+    val fileSortOrder: FileSortOrder = FileSortOrder.NAME_ASC,
+    val autoRevealActiveFile: Boolean = false,
+    val showingNewFolderDialog: Boolean = false,
+    val bookmarks: List<BookmarkEntry> = emptyList(),
+    val vaultProperties: List<VaultPropertyEntry> = emptyList(),
+    val vaultTags: List<VaultTagEntry> = emptyList(),
     val tabs: List<NoteTab> = emptyList(),
     val activeTabId: String? = null,
     val activeNote: NoteView? = null,
@@ -278,6 +294,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 listing = null,
                 treeNodes = emptyList(),
                 expandedFolders = emptySet(),
+                bookmarks = emptyList(),
+                vaultProperties = emptyList(),
+                vaultTags = emptyList(),
                 tabs = emptyList(),
                 activeTabId = null,
                 activeNote = null,
@@ -312,8 +331,131 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(drawerTab = tab) }
     }
 
+    fun expandFolderBranch(folderPath: String) {
+        val parts = folderPath.trim('/').split('/').filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return
+        val ancestors = mutableSetOf<String>()
+        var current = ""
+        for (part in parts) {
+            current = if (current.isEmpty()) part else "$current/$part"
+            ancestors.add(current)
+        }
+        _uiState.update { it.copy(expandedFolders = it.expandedFolders + ancestors) }
+    }
+
+    fun toggleBookmarkForActiveNote() {
+        val path = _uiState.value.activeNote?.path ?: return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        val session = activeSession ?: error("No vault is currently open.")
+                        session.toggleFileBookmark(path)
+                    }
+                }
+            }
+            result.onSuccess { updated ->
+                _uiState.update { it.copy(bookmarks = updated, errorMessage = null) }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Unable to update bookmark.") }
+            }
+        }
+    }
+
+    fun openPropertySearch(propertyName: String) {
+        val escaped = propertyName.replace("\"", "\\\"")
+        val needsQuotes = propertyName.any { it.isWhitespace() || it == ':' || it == ']' || it == '"' }
+        val query = if (needsQuotes) "[\"$escaped\"]" else "[$propertyName]"
+        _uiState.update { it.copy(drawerTab = DrawerTab.SEARCH) }
+        runVaultSearch(query)
+    }
+
+    fun openTagSearch(tagName: String) {
+        val normalized = tagName.removePrefix("#")
+        _uiState.update { it.copy(drawerTab = DrawerTab.SEARCH) }
+        runVaultSearch("tag:#$normalized")
+    }
+
     fun updateSearchQuery(query: String) {
         _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun setFileSortOrder(order: FileSortOrder) {
+        _uiState.update { state ->
+            val rebuilt = state.listing?.let { VaultTreeBuilder.build(it, order) } ?: state.treeNodes
+            state.copy(fileSortOrder = order, treeNodes = rebuilt)
+        }
+    }
+
+    fun toggleExpandAllFolders() {
+        _uiState.update { state ->
+            if (state.expandedFolders.isEmpty()) {
+                state.copy(expandedFolders = state.listing?.folders?.toSet().orEmpty())
+            } else {
+                state.copy(expandedFolders = emptySet())
+            }
+        }
+    }
+
+    fun toggleAutoRevealActiveFile() {
+        _uiState.update { state ->
+            val next = !state.autoRevealActiveFile
+            val expanded = if (next && state.activeNote != null) {
+                state.expandedFolders + ancestorFolders(state.activeNote.path)
+            } else {
+                state.expandedFolders
+            }
+            state.copy(autoRevealActiveFile = next, expandedFolders = expanded)
+        }
+    }
+
+    fun setNewFolderDialogVisible(visible: Boolean) {
+        _uiState.update { it.copy(showingNewFolderDialog = visible) }
+    }
+
+    fun createFolder(rawPath: String) {
+        val trimmed = rawPath.trim().trim('/')
+        if (trimmed.isEmpty()) return
+        val sortOrder = _uiState.value.fileSortOrder
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        val session = activeSession ?: error("No vault is currently open.")
+                        session.createFolder(trimmed)
+                        val info = session.info()
+                        val listing = session.listFiles()
+                        val tree = VaultTreeBuilder.build(listing, sortOrder)
+                        Triple(info, listing, tree)
+                    }
+                }
+            }
+            result.onSuccess { (info, listing, tree) ->
+                _uiState.update { state ->
+                    state.copy(
+                        sessionInfo = info,
+                        listing = listing,
+                        treeNodes = tree,
+                        expandedFolders = state.expandedFolders + ancestorFolders("$trimmed/_"),
+                        showingNewFolderDialog = false,
+                        errorMessage = null,
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Unable to create folder.") }
+            }
+        }
+    }
+
+    private fun ancestorFolders(path: String): Set<String> {
+        val parts = path.trim('/').split('/').dropLast(1).filter { it.isNotEmpty() }
+        val ancestors = mutableSetOf<String>()
+        var current = ""
+        for (part in parts) {
+            current = if (current.isEmpty()) part else "$current/$part"
+            ancestors.add(current)
+        }
+        return ancestors
     }
 
     fun toggleFolder(path: String) {
@@ -493,7 +635,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         session.createNote(path, initialContent)
                         val info = session.info()
                         val listing = session.listFiles()
-                        val tree = VaultTreeBuilder.build(listing)
+                        val tree = VaultTreeBuilder.build(listing, _uiState.value.fileSortOrder)
                         val note = session.readNote(path)
                         val editor = session.openEditor(path)
                         Triple(info, listing, Pair(tree, Pair(note, editor)))
@@ -636,14 +778,19 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 sessionMutex.withLock {
                     runCatching {
                         val session = activeSession ?: error("No vault is currently open.")
-                        session.saveEditor()
+                        val saved = session.saveEditor()
+                        val props = runCatching { session.listAllProperties() }.getOrDefault(emptyList())
+                        val tags = runCatching { session.listTags() }.getOrDefault(emptyList())
+                        Triple(saved, props, tags)
                     }
                 }
             }
-            result.onSuccess { savedNote ->
+            result.onSuccess { (savedNote, props, tags) ->
                 _uiState.update { state ->
                     state.copy(
                         activeNote = savedNote,
+                        vaultProperties = props,
+                        vaultTags = tags,
                         editorState = state.editorState?.copy(dirty = false),
                         errorMessage = null,
                     )
@@ -663,14 +810,18 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         val session = activeSession ?: error("No vault is currently open.")
                         val saved = session.saveEditor()
                         session.closeEditor()
-                        saved
+                        val props = runCatching { session.listAllProperties() }.getOrDefault(emptyList())
+                        val tags = runCatching { session.listTags() }.getOrDefault(emptyList())
+                        Triple(saved, props, tags)
                     }
                 }
             }
-            result.onSuccess { savedNote ->
+            result.onSuccess { (savedNote, props, tags) ->
                 _uiState.update {
                     it.copy(
                         activeNote = savedNote,
+                        vaultProperties = props,
+                        vaultTags = tags,
                         isEditing = false,
                         editorState = null,
                         errorMessage = null,
@@ -775,6 +926,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         state.copy(
                             tabs = updatedTabs,
                             activeNote = note,
+                            expandedFolders = if (state.autoRevealActiveFile) {
+                                state.expandedFolders + ancestorFolders(note.path)
+                            } else {
+                                state.expandedFolders
+                            },
                             isEditing = false,
                             editorState = null,
                             pendingHeadingScroll = heading,
@@ -786,6 +942,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                             tabs = state.tabs + tab,
                             activeTabId = tab.id,
                             activeNote = note,
+                            expandedFolders = if (state.autoRevealActiveFile) {
+                                state.expandedFolders + ancestorFolders(note.path)
+                            } else {
+                                state.expandedFolders
+                            },
                             isEditing = false,
                             editorState = null,
                             pendingHeadingScroll = heading,
@@ -1004,14 +1165,17 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             rawInfo
         }
         val listing = session.listFiles()
-        val tree = VaultTreeBuilder.build(listing)
+        val tree = VaultTreeBuilder.build(listing, _uiState.value.fileSortOrder)
         val settings = session.settings()
         val themeCss = session.themeCss()
+        val bookmarks = runCatching { session.listBookmarks() }.getOrDefault(emptyList())
+        val props = runCatching { session.listAllProperties() }.getOrDefault(emptyList())
+        val tags = runCatching { session.listTags() }.getOrDefault(emptyList())
         val initialPath = defaultEntryNotePath(listing)
         val initialNote = initialPath?.let { runCatching { session.readNote(it) }.getOrNull() }
         activeSession?.close()
         activeSession = session
-        return VaultLoadResult(displayInfo, listing, tree, initialNote, settings, themeCss)
+        return VaultLoadResult(displayInfo, listing, tree, initialNote, settings, themeCss, bookmarks, props, tags)
     }
 
     private fun applyLoadedVault(
@@ -1029,6 +1193,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     listing = loaded.listing,
                     treeNodes = loaded.tree,
                     expandedFolders = emptySet(),
+                    bookmarks = loaded.bookmarks,
+                    vaultProperties = loaded.props,
+                    vaultTags = loaded.tags,
                     tabs = initialTab?.let { listOf(it) } ?: emptyList(),
                     activeTabId = initialTab?.id,
                     activeNote = loaded.initialNote,
@@ -1047,6 +1214,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     sessionInfo = loaded.info,
                     listing = loaded.listing,
                     treeNodes = loaded.tree,
+                    bookmarks = loaded.bookmarks,
+                    vaultProperties = loaded.props,
+                    vaultTags = loaded.tags,
                     activeRootPath = rootPath,
                     settings = loaded.settings,
                     themeCss = loaded.themeCss,
@@ -1070,6 +1240,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val initialNote: NoteView?,
         val settings: MobileSettings,
         val themeCss: String,
+        val bookmarks: List<BookmarkEntry>,
+        val props: List<VaultPropertyEntry>,
+        val tags: List<VaultTagEntry>,
     )
 
     companion object {

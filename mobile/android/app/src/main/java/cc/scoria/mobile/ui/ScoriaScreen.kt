@@ -39,6 +39,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronLeft
@@ -65,14 +67,18 @@ import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.UnfoldLess
 import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -128,6 +134,7 @@ import cc.scoria.mobile.AppLanguage
 import cc.scoria.mobile.CommandItem
 import cc.scoria.mobile.DrawerTab
 import cc.scoria.mobile.FileEntry
+import cc.scoria.mobile.FileSortOrder
 import cc.scoria.mobile.InspectorPanel
 import cc.scoria.mobile.MarkdownHtmlBuilder
 import cc.scoria.mobile.MobileSettings
@@ -159,6 +166,11 @@ fun ScoriaAppScreen(
     onSelectFile: (FileEntry?) -> Unit,
     onOpenInternalLink: (String) -> Unit,
     onOpenNoteAtPath: (String) -> Unit,
+    onOpenNoteAtPathWithHeading: (String, String?) -> Unit,
+    onToggleActiveNoteBookmark: () -> Unit,
+    onExpandFolder: (String) -> Unit,
+    onSearchProperty: (String) -> Unit,
+    onSearchTag: (String) -> Unit,
     onSwitchTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     onGoBack: () -> Unit,
@@ -181,6 +193,11 @@ fun ScoriaAppScreen(
     onSelectInspectorPanel: (InspectorPanel) -> Unit,
     onShowNewNoteDialog: (Boolean) -> Unit,
     onCreateNote: (String) -> Unit,
+    onShowNewFolderDialog: (Boolean) -> Unit,
+    onCreateFolder: (String) -> Unit,
+    onSetFileSortOrder: (FileSortOrder) -> Unit,
+    onToggleExpandAllFolders: () -> Unit,
+    onToggleAutoRevealActiveFile: () -> Unit,
     onShowSettings: (Boolean) -> Unit,
     onPatchSettings: (SettingsPatch) -> Unit,
 ) {
@@ -208,6 +225,11 @@ fun ScoriaAppScreen(
             onSelectFile = onSelectFile,
             onOpenInternalLink = onOpenInternalLink,
             onOpenNoteAtPath = onOpenNoteAtPath,
+            onOpenNoteAtPathWithHeading = onOpenNoteAtPathWithHeading,
+            onToggleActiveNoteBookmark = onToggleActiveNoteBookmark,
+            onExpandFolder = onExpandFolder,
+            onSearchProperty = onSearchProperty,
+            onSearchTag = onSearchTag,
             onSwitchTab = onSwitchTab,
             onCloseTab = onCloseTab,
             onGoBack = onGoBack,
@@ -230,6 +252,11 @@ fun ScoriaAppScreen(
             onSelectInspectorPanel = onSelectInspectorPanel,
             onShowNewNoteDialog = onShowNewNoteDialog,
             onCreateNote = onCreateNote,
+            onShowNewFolderDialog = onShowNewFolderDialog,
+            onCreateFolder = onCreateFolder,
+            onSetFileSortOrder = onSetFileSortOrder,
+            onToggleExpandAllFolders = onToggleExpandAllFolders,
+            onToggleAutoRevealActiveFile = onToggleAutoRevealActiveFile,
             onShowSettings = onShowSettings,
             onPatchSettings = onPatchSettings,
         )
@@ -618,6 +645,11 @@ private fun VaultWorkspaceShell(
     onSelectFile: (FileEntry?) -> Unit,
     onOpenInternalLink: (String) -> Unit,
     onOpenNoteAtPath: (String) -> Unit,
+    onOpenNoteAtPathWithHeading: (String, String?) -> Unit,
+    onToggleActiveNoteBookmark: () -> Unit,
+    onExpandFolder: (String) -> Unit,
+    onSearchProperty: (String) -> Unit,
+    onSearchTag: (String) -> Unit,
     onSwitchTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     onGoBack: () -> Unit,
@@ -640,6 +672,11 @@ private fun VaultWorkspaceShell(
     onSelectInspectorPanel: (InspectorPanel) -> Unit,
     onShowNewNoteDialog: (Boolean) -> Unit,
     onCreateNote: (String) -> Unit,
+    onShowNewFolderDialog: (Boolean) -> Unit,
+    onCreateFolder: (String) -> Unit,
+    onSetFileSortOrder: (FileSortOrder) -> Unit,
+    onToggleExpandAllFolders: () -> Unit,
+    onToggleAutoRevealActiveFile: () -> Unit,
     onShowSettings: (Boolean) -> Unit,
     onPatchSettings: (SettingsPatch) -> Unit,
 ) {
@@ -790,6 +827,7 @@ private fun VaultWorkspaceShell(
                             closeSidebars()
                             onShowSettings(true)
                         },
+                        onCloseDrawer = { closeSidebars() },
                         onSelectDrawerTab = onSelectDrawerTab,
                         onSearchQueryChange = onSearchQueryChange,
                         onVaultSearchQueryChange = onVaultSearchQueryChange,
@@ -804,6 +842,23 @@ private fun VaultWorkspaceShell(
                             onOpenNoteAtPath(path)
                             closeSidebars()
                         },
+                        onOpenNoteWithHeading = { path, heading ->
+                            onOpenNoteAtPathWithHeading(path, heading)
+                            closeSidebars()
+                        },
+                        onToggleActiveNoteBookmark = onToggleActiveNoteBookmark,
+                        onExpandAndOpenFolder = { folder ->
+                            onExpandFolder(folder)
+                            onSelectDrawerTab(DrawerTab.FILES)
+                        },
+                        onSelectProperty = onSearchProperty,
+                        onSelectTag = onSearchTag,
+                        onNewFolder = {
+                            onShowNewFolderDialog(true)
+                        },
+                        onSetFileSortOrder = onSetFileSortOrder,
+                        onToggleExpandAllFolders = onToggleExpandAllFolders,
+                        onToggleAutoRevealActiveFile = onToggleAutoRevealActiveFile,
                     )
                 }
             }
@@ -1237,6 +1292,13 @@ private fun VaultWorkspaceShell(
             )
         }
 
+        if (state.showingNewFolderDialog) {
+            NewFolderAlertDialog(
+                onCreate = onCreateFolder,
+                onDismiss = { onShowNewFolderDialog(false) },
+            )
+        }
+
         if (state.showingSettings) {
             SettingsBottomSheet(
                 settings = state.settings,
@@ -1311,16 +1373,27 @@ private fun VaultDrawerContent(
     onCloseVault: () -> Unit,
     onNewNote: () -> Unit,
     onOpenSettings: () -> Unit,
+    onCloseDrawer: () -> Unit,
     onSelectDrawerTab: (DrawerTab) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onVaultSearchQueryChange: (String) -> Unit,
     onToggleFolder: (String) -> Unit,
     onOpenFileEntry: (FileEntry) -> Unit,
     onOpenNotePath: (String) -> Unit,
+    onOpenNoteWithHeading: (String, String?) -> Unit,
+    onToggleActiveNoteBookmark: () -> Unit,
+    onExpandAndOpenFolder: (String) -> Unit,
+    onSelectProperty: (String) -> Unit,
+    onSelectTag: (String) -> Unit,
+    onNewFolder: () -> Unit,
+    onSetFileSortOrder: (FileSortOrder) -> Unit,
+    onToggleExpandAllFolders: () -> Unit,
+    onToggleAutoRevealActiveFile: () -> Unit,
 ) {
     var vaultMenuExpanded by remember { mutableStateOf(false) }
     var tabMenuExpanded by remember { mutableStateOf(false) }
     var moreMenuExpanded by remember { mutableStateOf(false) }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
     var showFileFilter by remember { mutableStateOf(false) }
 
     Column(
@@ -1405,6 +1478,40 @@ private fun VaultDrawerContent(
 
         Box(modifier = Modifier.weight(1f)) {
             when (state.drawerTab) {
+                DrawerTab.BOOKMARKS -> {
+                    DrawerBookmarksPane(
+                        bookmarks = state.bookmarks,
+                        activeNotePath = state.activeNote?.path,
+                        onToggleActiveNoteBookmark = onToggleActiveNoteBookmark,
+                        onOpenNoteWithHeading = onOpenNoteWithHeading,
+                        onExpandAndOpenFolder = onExpandAndOpenFolder,
+                        onRunSearchQuery = { query ->
+                            onSelectDrawerTab(DrawerTab.SEARCH)
+                            onVaultSearchQueryChange(query)
+                        },
+                    )
+                }
+                DrawerTab.ALL_PROPERTIES -> {
+                    DrawerPropertiesPane(
+                        properties = state.vaultProperties,
+                        onSelectProperty = onSelectProperty,
+                    )
+                }
+                DrawerTab.TAGS -> {
+                    DrawerTagsPane(
+                        tags = state.vaultTags,
+                        onSelectTag = onSelectTag,
+                    )
+                }
+                DrawerTab.SEARCH -> {
+                    DrawerSearchPane(
+                        query = state.vaultSearchQuery,
+                        hits = state.vaultSearchHits,
+                        error = state.vaultSearchError,
+                        onQueryChange = onVaultSearchQueryChange,
+                        onOpenPath = onOpenNotePath,
+                    )
+                }
                 DrawerTab.FILES -> {
                     Column(modifier = Modifier.fillMaxSize()) {
                         if (showFileFilter || state.isSearching) {
@@ -1494,15 +1601,6 @@ private fun VaultDrawerContent(
                         }
                     }
                 }
-                DrawerTab.SEARCH -> {
-                    DrawerSearchPane(
-                        query = state.vaultSearchQuery,
-                        hits = state.vaultSearchHits,
-                        error = state.vaultSearchError,
-                        onQueryChange = onVaultSearchQueryChange,
-                        onOpenPath = onOpenNotePath,
-                    )
-                }
             }
         }
 
@@ -1541,8 +1639,18 @@ private fun VaultDrawerContent(
                     onDismissRequest = { tabMenuExpanded = false },
                 ) {
                     DrawerTab.entries.forEach { tab ->
+                        val tabIcon = when (tab) {
+                            DrawerTab.BOOKMARKS -> Icons.Outlined.BookmarkBorder
+                            DrawerTab.ALL_PROPERTIES -> Icons.Outlined.FormatListBulleted
+                            DrawerTab.TAGS -> Icons.Outlined.Tag
+                            DrawerTab.SEARCH -> Icons.Outlined.Search
+                            DrawerTab.FILES -> Icons.Outlined.Folder
+                        }
                         DropdownMenuItem(
                             text = { Text(tab.label) },
+                            leadingIcon = {
+                                Icon(tabIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
                             trailingIcon = if (state.drawerTab == tab) {
                                 { Icon(Icons.Outlined.Check, contentDescription = null) }
                             } else {
@@ -1581,52 +1689,124 @@ private fun VaultDrawerContent(
                     onDismissRequest = { moreMenuExpanded = false },
                 ) {
                     DropdownMenuItem(
-                        text = { Text("New note") },
-                        leadingIcon = { Icon(Icons.Outlined.NoteAdd, null) },
-                        onClick = {
-                            moreMenuExpanded = false
-                            onNewNote()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (showFileFilter) "Hide file filter" else "Filter files") },
-                        leadingIcon = { Icon(Icons.Outlined.Tune, null) },
-                        onClick = {
-                            moreMenuExpanded = false
-                            if (state.drawerTab != DrawerTab.FILES) {
-                                onSelectDrawerTab(DrawerTab.FILES)
-                            }
-                            showFileFilter = !showFileFilter
-                            if (!showFileFilter) {
-                                onSearchQueryChange("")
-                            }
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Refresh Vault") },
-                        leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
-                        onClick = {
-                            moreMenuExpanded = false
-                            onRefresh()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Open Another Vault...") },
-                        leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) },
-                        onClick = {
-                            moreMenuExpanded = false
-                            onPickAnotherVault()
-                        },
-                    )
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text("Close Vault") },
+                        text = { Text("Close") },
                         leadingIcon = { Icon(Icons.Outlined.Close, null) },
                         onClick = {
                             moreMenuExpanded = false
-                            onCloseVault()
+                            onCloseDrawer()
                         },
                     )
+                    HorizontalDivider()
+                    if (state.drawerTab == DrawerTab.FILES) {
+                        DropdownMenuItem(
+                            text = { Text(if (showFileFilter) "Hide search filter" else "Show search filter") },
+                            leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                            onClick = {
+                                moreMenuExpanded = false
+                                showFileFilter = !showFileFilter
+                                if (!showFileFilter) {
+                                    onSearchQueryChange("")
+                                }
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (state.expandedFolders.isEmpty()) "Expand all" else "Collapse all") },
+                            leadingIcon = {
+                                Icon(
+                                    if (state.expandedFolders.isEmpty()) Icons.Outlined.UnfoldMore else Icons.Outlined.UnfoldLess,
+                                    null,
+                                )
+                            },
+                            onClick = {
+                                moreMenuExpanded = false
+                                onToggleExpandAllFolders()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Auto-reveal current file") },
+                            leadingIcon = { Icon(Icons.Outlined.MyLocation, null) },
+                            trailingIcon = if (state.autoRevealActiveFile) {
+                                { Icon(Icons.Outlined.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                moreMenuExpanded = false
+                                onToggleAutoRevealActiveFile()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Sort") },
+                            leadingIcon = { Icon(Icons.Outlined.SwapVert, null) },
+                            trailingIcon = { Icon(Icons.Outlined.KeyboardArrowRight, null) },
+                            onClick = {
+                                moreMenuExpanded = false
+                                sortMenuExpanded = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("New folder") },
+                            leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) },
+                            onClick = {
+                                moreMenuExpanded = false
+                                onNewFolder()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("New note") },
+                            leadingIcon = { Icon(Icons.Outlined.NoteAdd, null) },
+                            onClick = {
+                                moreMenuExpanded = false
+                                onNewNote()
+                            },
+                        )
+                    } else {
+                        if (state.drawerTab == DrawerTab.BOOKMARKS && state.activeNote != null) {
+                            DropdownMenuItem(
+                                text = { Text("Bookmark current note") },
+                                leadingIcon = { Icon(Icons.Outlined.BookmarkBorder, null) },
+                                onClick = {
+                                    moreMenuExpanded = false
+                                    onToggleActiveNoteBookmark()
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Refresh") },
+                            leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
+                            onClick = {
+                                moreMenuExpanded = false
+                                onRefresh()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("New note") },
+                            leadingIcon = { Icon(Icons.Outlined.NoteAdd, null) },
+                            onClick = {
+                                moreMenuExpanded = false
+                                onNewNote()
+                            },
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = sortMenuExpanded,
+                    onDismissRequest = { sortMenuExpanded = false },
+                ) {
+                    FileSortOrder.entries.forEach { order ->
+                        DropdownMenuItem(
+                            text = { Text(order.label) },
+                            trailingIcon = if (state.fileSortOrder == order) {
+                                { Icon(Icons.Outlined.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                sortMenuExpanded = false
+                                onSetFileSortOrder(order)
+                            },
+                        )
+                    }
                 }
             }
 

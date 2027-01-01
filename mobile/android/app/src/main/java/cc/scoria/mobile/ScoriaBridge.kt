@@ -144,6 +144,30 @@ data class CommandItem(
 )
 
 @Serializable
+data class BookmarkEntry(
+    val kind: String,
+    val title: String,
+    val path: String? = null,
+    val subpath: String? = null,
+    val query: String? = null,
+    val url: String? = null,
+    val items: List<BookmarkEntry> = emptyList(),
+)
+
+@Serializable
+data class VaultPropertyEntry(
+    val name: String,
+    @SerialName("value_type") val valueType: String,
+    val count: Int,
+)
+
+@Serializable
+data class VaultTagEntry(
+    val name: String,
+    val count: Int,
+)
+
+@Serializable
 data class MobileSettings(
     val theme: String = "system",
     @SerialName("css_theme") val cssTheme: String? = null,
@@ -245,6 +269,9 @@ object ScoriaNative {
     external fun nativeCreateNote(handle: Long, relPath: String, content: String): Boolean
 
     @JvmStatic
+    external fun nativeCreateFolder(handle: Long, relPath: String): Boolean
+
+    @JvmStatic
     external fun nativeSettingsJson(handle: Long): String?
 
     @JvmStatic
@@ -252,6 +279,18 @@ object ScoriaNative {
 
     @JvmStatic
     external fun nativeThemeCss(handle: Long): String?
+
+    @JvmStatic
+    external fun nativeBookmarksJson(handle: Long): String?
+
+    @JvmStatic
+    external fun nativeToggleFileBookmarkJson(handle: Long, relPath: String): String?
+
+    @JvmStatic
+    external fun nativePropertiesJson(handle: Long): String?
+
+    @JvmStatic
+    external fun nativeTagsJson(handle: Long): String?
 }
 
 object ScoriaBridge {
@@ -361,6 +400,13 @@ class ScoriaVaultSession(rootPath: String) : Closeable {
         }
     }
 
+    fun createFolder(relativePath: String) {
+        check(handle != 0L) { "Vault session has already been closed" }
+        if (!ScoriaNative.nativeCreateFolder(handle, relativePath)) {
+            throw ScoriaBridge.lastErrorOrFallback("Unable to create folder $relativePath")
+        }
+    }
+
     fun settings(): MobileSettings {
         check(handle != 0L) { "Vault session has already been closed" }
         val json = ScoriaNative.nativeSettingsJson(handle)
@@ -380,6 +426,34 @@ class ScoriaVaultSession(rootPath: String) : Closeable {
         check(handle != 0L) { "Vault session has already been closed" }
         return ScoriaNative.nativeThemeCss(handle)
             ?: throw ScoriaBridge.lastErrorOrFallback("Unable to read vault theme CSS")
+    }
+
+    fun listBookmarks(): List<BookmarkEntry> {
+        check(handle != 0L) { "Vault session has already been closed" }
+        val json = ScoriaNative.nativeBookmarksJson(handle)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Unable to read bookmarks")
+        return ScoriaJson.codec.decodeFromString(json)
+    }
+
+    fun toggleFileBookmark(relativePath: String): List<BookmarkEntry> {
+        check(handle != 0L) { "Vault session has already been closed" }
+        val json = ScoriaNative.nativeToggleFileBookmarkJson(handle, relativePath)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Unable to update bookmark")
+        return ScoriaJson.codec.decodeFromString(json)
+    }
+
+    fun listAllProperties(): List<VaultPropertyEntry> {
+        check(handle != 0L) { "Vault session has already been closed" }
+        val json = ScoriaNative.nativePropertiesJson(handle)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Unable to read vault properties")
+        return ScoriaJson.codec.decodeFromString(json)
+    }
+
+    fun listTags(): List<VaultTagEntry> {
+        check(handle != 0L) { "Vault session has already been closed" }
+        val json = ScoriaNative.nativeTagsJson(handle)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Unable to read vault tags")
+        return ScoriaJson.codec.decodeFromString(json)
     }
 
     override fun close() {

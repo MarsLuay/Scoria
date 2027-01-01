@@ -14,8 +14,11 @@ pub use editor::EditorState;
 use editor::MobileEditor;
 pub use settings::{MobileSettings, SettingsPatch};
 
-use scoria_cache::{all_tags, index_markdown, note_properties, LinkResolver, MetadataCache};
+use scoria_cache::{
+    all_properties, all_tags, index_markdown, note_properties, LinkResolver, MetadataCache,
+};
 use scoria_commands::{hotkey_label, CommandRegistry};
+use scoria_formats::bookmarks::Bookmark;
 use scoria_formats::config::{AppConfig, AppearanceConfig, CorePlugins, CORE_PLUGINS};
 use scoria_formats::properties::{PropertyType, Value as PropertyValue};
 use scoria_formats::FileKind;
@@ -195,6 +198,33 @@ pub struct CommandItem {
     pub pinned: bool,
     pub executable_on_mobile: bool,
     pub score: f64,
+}
+
+/// One item in `.obsidian/bookmarks.json` returned by [`MobileVault::list_bookmarks`].
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct BookmarkEntry {
+    pub kind: String,
+    pub title: String,
+    pub path: Option<String>,
+    pub subpath: Option<String>,
+    pub query: Option<String>,
+    pub url: Option<String>,
+    pub items: Vec<BookmarkEntry>,
+}
+
+/// One vault-wide property row returned by [`MobileVault::list_all_properties`].
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct VaultPropertyEntry {
+    pub name: String,
+    pub value_type: &'static str,
+    pub count: usize,
+}
+
+/// One vault-wide tag row returned by [`MobileVault::list_tags`].
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct VaultTagEntry {
+    pub name: String,
+    pub count: usize,
 }
 
 /// Stateful mobile session wrapping a [`Vault`], [`MetadataCache`], note
@@ -537,6 +567,20 @@ impl MobileVault {
         Ok(())
     }
 
+    /// Creates a folder (and missing parents) inside the vault without overwriting
+    /// existing entries.
+    pub fn create_folder(&mut self, rel: &str) -> Result<(), MobileError> {
+        let abs = self.vault.write_path(rel)?;
+        if abs.exists() {
+            return Err(MobileError::Operation(format!(
+                "folder already exists: {rel}"
+            )));
+        }
+        std::fs::create_dir_all(&abs)?;
+        self.vault.rescan()?;
+        Ok(())
+    }
+
     /// Resolves a wikilink or path (`"Note#Heading"`) from `source_path`.
     pub fn resolve_link(&self, linktext: &str, source_path: &str) -> Option<String> {
         self.cache
@@ -715,6 +759,97 @@ impl MobileVault {
 
         scored.into_iter().take(limit).map(|x| x.4).collect()
     }
+
+    /// Lists items from `.obsidian/bookmarks.json`, preserving group nesting.
+    pub fn list_bookmarks(&self) -> Vec<BookmarkEntry> {
+        self.vault
+            .bookmarks()
+            .unwrap_or_default()
+            .items
+            .iter()
+            .map(bookmark_entry_from)
+            .collect()
+    }
+
+    /// Adds or removes a top-level file bookmark for `rel` in `.obsidian/bookmarks.json`.
+    pub fn toggle_file_bookmark(&mut self, rel: &str) -> Result<Vec<BookmarkEntry>, MobileError> {
+        let canonical = self
+            .vault
+            .files()
+            .iter()
+            .find(|f| f.path.eq_ignore_ascii_case(rel))
+            .map(|f| f.path.clone())
+            .ok_or_else(|| MobileError::NotFound(rel.to_string()))?;
+
+        let mut bookmarks = self.vault.bookmarks().unwrap_or_default();
+        if let Some(pos) = bookmarks.items.iter().position(|b| b.is_file(&canonical)) {
+            bookmarks.items.remove(pos);
+        } else {
+            bookmarks
+                .items
+                .push(Bookmark::file(&canonical, None, None, current_unix_ms()));
+        }
+        self.vault.write_bookmarks(&bookmarks)?;
+        Ok(bookmarks.items.iter().map(bookmark_entry_from).collect())
+    }
+
+    /// Lists all properties known across the vault (merged case-insensitively).
+    pub fn list_all_properties(&self) -> Vec<VaultPropertyEntry> {
+        let types = self.vault.property_types().unwrap_or_default();
+        all_properties(&self.cache, &types)
+            .into_iter()
+            .filter(|entry| {
+                // Keep all keys listed in types.json or used by indexed notes.
+                entry.count > 0
+                    || types
+                        .types
+                        .keys()
+                        .any(|k| k.eq_ignore_ascii_case(&entry.name))
+            })
+            .map(|entry| VaultPropertyEntry {
+                name: entry.name,
+                value_type: entry.ty.map(|t| t.as_str()).unwrap_or("unknown"),
+                count: entry.count,
+            })
+            .collect()
+    }
+
+    /// Lists all tags across non-excluded vault notes (merged case-insensitively).
+    pub fn list_tags(&self) -> Vec<VaultTagEntry> {
+        let mut tags: Vec<VaultTagEntry> = self
+            .cache
+            .tags_without(|path| self.excluded.is_excluded(path))
+            .into_values()
+            .map(|entry| VaultTagEntry {
+                name: entry.name,
+                count: entry.count,
+            })
+            .collect();
+        tags.sort_by(|a, b| {
+            natural_cmp(&a.name.to_lowercase(), &b.name.to_lowercase())
+                .then_with(|| natural_cmp(&a.name, &b.name))
+        });
+        tags
+    }
+}
+
+fn bookmark_entry_from(bookmark: &Bookmark) -> BookmarkEntry {
+    BookmarkEntry {
+        kind: bookmark.kind().to_string(),
+        title: bookmark.display_title(),
+        path: bookmark.path().map(str::to_string),
+        subpath: bookmark.subpath().map(str::to_string),
+        query: bookmark.query().map(str::to_string),
+        url: bookmark.url().map(str::to_string),
+        items: bookmark.items().iter().map(bookmark_entry_from).collect(),
+    }
+}
+
+fn current_unix_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 fn is_mobile_executable(id: &str) -> bool {
@@ -1092,5 +1227,46 @@ mod tests {
         assert!(css.contains("margin-top: 0.5em"));
         assert!(css.contains("--interactive-accent: #ca2b27;"));
         assert!(css.contains("--font-text-size: 18px;"));
+    }
+
+    #[test]
+    fn lists_bookmarks_properties_and_tags_for_sidebar() {
+        let dir = sample_vault();
+        let mut mv = MobileVault::open(dir.path()).unwrap();
+
+        assert!(mv.list_bookmarks().is_empty());
+        let added = mv.toggle_file_bookmark("Notes/Target.md").unwrap();
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[0].kind, "file");
+        assert_eq!(added[0].title, "Target");
+        assert_eq!(added[0].path.as_deref(), Some("Notes/Target.md"));
+
+        let removed = mv.toggle_file_bookmark("Notes/Target.md").unwrap();
+        assert!(removed.is_empty());
+
+        let props = mv.list_all_properties();
+        assert_eq!(props.len(), 3);
+        assert!(props
+            .iter()
+            .any(|p| p.name == "published" && p.value_type == "checkbox" && p.count == 1));
+        assert!(props
+            .iter()
+            .any(|p| p.name == "tags" && p.value_type == "tags" && p.count == 1));
+        assert!(props
+            .iter()
+            .any(|p| p.name == "title" && p.value_type == "text" && p.count == 1));
+
+        let tags = mv.list_tags();
+        assert_eq!(tags.len(), 1);
+        assert_eq!(tags[0].name, "guide");
+        assert_eq!(tags[0].count, 2);
+
+        mv.create_folder("Projects/Field").unwrap();
+        assert!(dir.path().join("Projects/Field").is_dir());
+        assert!(mv
+            .list_files()
+            .folders
+            .iter()
+            .any(|f| f == "Projects/Field"));
     }
 }

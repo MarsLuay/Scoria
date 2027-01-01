@@ -28,15 +28,17 @@ object VaultTreeBuilder {
         val subfolders = linkedMapOf<String, MutableFolder>()
         val files = mutableListOf<FileEntry>()
 
-        fun freezeChildren(): List<VaultTreeNode> {
-            val childFolders = subfolderOrder.mapNotNull { key -> subfolders[key]?.freeze() }
-            return childFolders + files.map { VaultTreeNode.FileNode(it) }
+        fun freezeChildren(sortOrder: FileSortOrder): List<VaultTreeNode> {
+            val childFolders = sortedSubfolders(sortOrder)
+            val sortedFiles = sortFiles(files, sortOrder)
+            return childFolders + sortedFiles.map { VaultTreeNode.FileNode(it) }
         }
 
-        fun freeze(): VaultTreeNode.FolderNode {
-            val childFolders = subfolderOrder.mapNotNull { key -> subfolders[key]?.freeze() }
-            val descendantFiles = files.size + childFolders.sumOf { it.totalFiles }
-            val children = childFolders + files.map { VaultTreeNode.FileNode(it) }
+        fun freeze(sortOrder: FileSortOrder): VaultTreeNode.FolderNode {
+            val childFolders = sortedSubfolders(sortOrder)
+            val sortedFiles = sortFiles(files, sortOrder)
+            val descendantFiles = sortedFiles.size + childFolders.sumOf { it.totalFiles }
+            val children = childFolders + sortedFiles.map { VaultTreeNode.FileNode(it) }
             return VaultTreeNode.FolderNode(
                 path = path,
                 name = name,
@@ -44,9 +46,33 @@ object VaultTreeBuilder {
                 totalFiles = descendantFiles,
             )
         }
+
+        private fun sortedSubfolders(sortOrder: FileSortOrder): List<VaultTreeNode.FolderNode> {
+            val mapped = subfolderOrder.mapNotNull { key -> subfolders[key]?.freeze(sortOrder) }
+            return when (sortOrder) {
+                FileSortOrder.NAME_DESC -> mapped.sortedByDescending { it.name.lowercase() }
+                else -> mapped.sortedBy { it.name.lowercase() }
+            }
+        }
+
+        private fun sortFiles(items: List<FileEntry>, sortOrder: FileSortOrder): List<FileEntry> {
+            return when (sortOrder) {
+                FileSortOrder.NAME_ASC -> items.sortedBy { it.name.lowercase() }
+                FileSortOrder.NAME_DESC -> items.sortedByDescending { it.name.lowercase() }
+                FileSortOrder.MODIFIED_DESC -> items.sortedWith(
+                    compareByDescending<FileEntry> { it.mtimeMs }.thenBy { it.name.lowercase() },
+                )
+                FileSortOrder.MODIFIED_ASC -> items.sortedWith(
+                    compareBy<FileEntry> { it.mtimeMs }.thenBy { it.name.lowercase() },
+                )
+            }
+        }
     }
 
-    fun build(listing: VaultListing): List<VaultTreeNode> {
+    fun build(
+        listing: VaultListing,
+        sortOrder: FileSortOrder = FileSortOrder.NAME_ASC,
+    ): List<VaultTreeNode> {
         val root = MutableFolder(path = "", name = "")
 
         fun ensureFolder(path: String): MutableFolder {
@@ -79,6 +105,6 @@ object VaultTreeBuilder {
             ensureFolder(entry.parentFolder).files.add(entry)
         }
 
-        return root.freezeChildren()
+        return root.freezeChildren(sortOrder)
     }
 }

@@ -546,3 +546,330 @@ struct RightSideInspectorDrawer: View {
         }
     }
 }
+
+struct DrawerBookmarksView: View {
+    @ObservedObject var store: VaultStore
+    @Binding var expandedFolders: Set<String>
+    let onCloseDrawer: () -> Void
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        List {
+            if let note = store.activeNote {
+                Section {
+                    Button {
+                        store.toggleBookmarkForActiveNote()
+                    } label: {
+                        Label(
+                            store.isActiveNoteBookmarked ? "Remove current note bookmark" : "Bookmark current note",
+                            systemImage: store.isActiveNoteBookmarked ? "bookmark.slash" : "bookmark.fill"
+                        )
+                        .foregroundStyle(store.resolvedAccentColor)
+                    }
+                    .listRowBackground(Color.clear)
+                }
+            }
+
+            if store.bookmarks.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("No bookmarks")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Text("Bookmark the active note above or add bookmarks in .obsidian/bookmarks.json.")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.vertical, 8)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            } else {
+                ForEach(Array(store.bookmarks.enumerated()), id: \.offset) { _, item in
+                    BookmarkTreeRow(
+                        item: item,
+                        depth: 0,
+                        onSelect: handleBookmarkTap
+                    )
+                }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+    }
+
+    private func handleBookmarkTap(_ item: BookmarkEntry) {
+        switch item.kind {
+        case "file":
+            guard let path = item.path else { return }
+            let heading = item.subpath.flatMap { sub -> String? in
+                guard sub.hasPrefix("#"), !sub.hasPrefix("#^") else { return nil }
+                return String(sub.dropFirst())
+            }
+            if let fileEntry = store.listing?.files.first(where: { $0.path.caseInsensitiveCompare(path) == .orderedSame }),
+               fileEntry.kind != "markdown" {
+                store.selectedFile = fileEntry
+            } else {
+                store.openNote(at: path, heading: heading)
+            }
+            onCloseDrawer()
+        case "folder":
+            guard let folderPath = item.path else { return }
+            var current = ""
+            for component in folderPath.split(separator: "/").map(String.init) {
+                current = current.isEmpty ? component : "\(current)/\(component)"
+                expandedFolders.insert(current)
+            }
+            store.drawerTab = .files
+        case "search":
+            if let query = item.query {
+                store.openSearchDrawer(initialQuery: query)
+            }
+        case "url":
+            if let raw = item.url, let url = URL(string: raw) {
+                openURL(url)
+            }
+        default:
+            break
+        }
+    }
+}
+
+private struct BookmarkTreeRow: View {
+    let item: BookmarkEntry
+    let depth: Int
+    let onSelect: (BookmarkEntry) -> Void
+
+    @State private var isExpanded = true
+
+    var body: some View {
+        if item.kind == "group" {
+            Button {
+                isExpanded.toggle()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 12)
+                    Image(systemName: "folder")
+                        .foregroundStyle(.secondary)
+                    Text(item.title.isEmpty ? "Group" : item.title)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer()
+                }
+                .padding(.leading, CGFloat(depth * 14))
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+
+            if isExpanded {
+                ForEach(Array(item.items.enumerated()), id: \.offset) { _, child in
+                    BookmarkTreeRow(item: child, depth: depth + 1, onSelect: onSelect)
+                }
+            }
+        } else {
+            Button {
+                onSelect(item)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: iconName)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 18)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        if let detail = detailText {
+                            Text(detail)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer()
+                }
+                .padding(.leading, CGFloat(depth * 14))
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        }
+    }
+
+    private var iconName: String {
+        switch item.kind {
+        case "file": return "doc.text"
+        case "folder": return "folder"
+        case "search": return "magnifyingglass"
+        case "url": return "globe"
+        case "graph": return "point.3.connected.trianglepath.dotted"
+        default: return "bookmark"
+        }
+    }
+
+    private var detailText: String? {
+        switch item.kind {
+        case "file":
+            guard let path = item.path else { return nil }
+            return "\(path)\(item.subpath ?? "")"
+        case "search":
+            return item.query
+        case "url":
+            return item.url
+        default:
+            return nil
+        }
+    }
+}
+
+struct DrawerPropertiesView: View {
+    @ObservedObject var store: VaultStore
+    @State private var filterText = ""
+
+    private var filteredProperties: [VaultPropertyEntry] {
+        let trimmed = filterText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return store.vaultProperties }
+        return store.vaultProperties.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("Filter properties", text: $filterText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                if !filterText.isEmpty {
+                    Button {
+                        filterText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 14)
+            .padding(.bottom, 8)
+
+            List {
+                if filteredProperties.isEmpty {
+                    Text(store.vaultProperties.isEmpty ? "No properties found in this vault." : "No matching properties.")
+                        .foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                } else {
+                    ForEach(filteredProperties) { prop in
+                        Button {
+                            store.openPropertySearch(prop.name)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: propertyIconName(for: prop.valueType))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 18)
+                                Text(prop.name)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text("\(prop.count)")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+        }
+    }
+
+    private func propertyIconName(for valueType: String) -> String {
+        switch valueType {
+        case "tags": return "number"
+        case "aliases": return "forward"
+        case "number": return "number.square"
+        case "checkbox": return "checkmark.square"
+        case "date": return "calendar"
+        case "datetime": return "clock"
+        case "multitext": return "list.bullet"
+        case "text": return "text.alignleft"
+        default: return "questionmark.circle"
+        }
+    }
+}
+
+struct DrawerTagsView: View {
+    @ObservedObject var store: VaultStore
+    @State private var filterText = ""
+
+    private var filteredTags: [VaultTagEntry] {
+        let trimmed = filterText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return store.vaultTags }
+        return store.vaultTags.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("Filter tags", text: $filterText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                if !filterText.isEmpty {
+                    Button {
+                        filterText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 14)
+            .padding(.bottom, 8)
+
+            List {
+                if filteredTags.isEmpty {
+                    Text(store.vaultTags.isEmpty ? "No tags found in this vault." : "No matching tags.")
+                        .foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                } else {
+                    ForEach(filteredTags) { tag in
+                        Button {
+                            store.openTagSearch(tag.name)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "number")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 18)
+                                Text(tag.name)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text("\(tag.count)")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+        }
+    }
+}

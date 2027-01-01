@@ -282,4 +282,42 @@ final class ScoriaBridgeTests: XCTestCase {
         }
         XCTAssertEqual(reopenedStore.sessionInfo?.name, "Alpha")
     }
+
+    @MainActor
+    func testSidebarDrawerTabsOrderAndBookmarksPropertiesTagsBridge() throws {
+        XCTAssertEqual(
+            DrawerTab.allCases,
+            [.bookmarks, .allProperties, .tags, .search, .files]
+        )
+        XCTAssertEqual(
+            DrawerTab.allCases.map(\.rawValue),
+            ["Bookmarks", "All properties", "Tags", "Search", "Files"]
+        )
+
+        let defaults = UserDefaults(suiteName: "cc.scoria.test.drawer.\(UUID().uuidString)")!
+        let store = VaultStore(defaults: defaults, inAppVaultsRoot: nil, autoOpenLastVault: false)
+        XCTAssertEqual(store.drawerTab, .files)
+
+        let root = try makeTempVault()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let session = try ScoriaVaultSession(rootPath: root.path)
+        XCTAssertTrue(try session.listBookmarks().isEmpty)
+
+        let added = try session.toggleFileBookmark(at: "Index.md")
+        XCTAssertEqual(added.count, 1)
+        XCTAssertEqual(added.first?.kind, "file")
+        XCTAssertEqual(added.first?.path, "Index.md")
+
+        let props = try session.listAllProperties()
+        XCTAssertEqual(Set(props.map(\.name)), ["title", "tags"])
+
+        let tags = try session.listTags()
+        XCTAssertEqual(tags.first?.name, "geology")
+        XCTAssertEqual(tags.first?.count, 1)
+
+        try session.createFolder(at: "Archive/2027")
+        let refreshedListing = try session.listFiles()
+        XCTAssertTrue(refreshedListing.folders.contains("Archive/2027"))
+    }
 }

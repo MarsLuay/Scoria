@@ -17,9 +17,25 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Notes
+import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -38,17 +54,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cc.scoria.mobile.BookmarkEntry
 import cc.scoria.mobile.CommandItem
 import cc.scoria.mobile.FileEntry
 import cc.scoria.mobile.MarkdownHtmlBuilder
 import cc.scoria.mobile.QuickSwitchHit
 import cc.scoria.mobile.SearchHit
+import cc.scoria.mobile.VaultPropertyEntry
+import cc.scoria.mobile.VaultTagEntry
 
 @Composable
 fun DrawerSearchPane(
@@ -409,4 +429,391 @@ fun NewNoteAlertDialog(
             }
         },
     )
+}
+
+@Composable
+fun NewFolderAlertDialog(
+    onCreate: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var path by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New Folder") },
+        text = {
+            OutlinedTextField(
+                value = path,
+                onValueChange = { path = it },
+                placeholder = { Text("Folder name or path") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onCreate(path) },
+                enabled = path.trim().isNotEmpty(),
+            ) {
+                Text("Create")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
+fun DrawerBookmarksPane(
+    bookmarks: List<BookmarkEntry>,
+    activeNotePath: String?,
+    onToggleActiveNoteBookmark: () -> Unit,
+    onOpenNoteWithHeading: (String, String?) -> Unit,
+    onExpandAndOpenFolder: (String) -> Unit,
+    onRunSearchQuery: (String) -> Unit,
+) {
+    val uriHandler = LocalUriHandler.current
+    val isActiveBookmarked = activeNotePath != null && bookmarks.any {
+        it.kind == "file" &&
+            it.subpath == null &&
+            it.path.equals(activeNotePath, ignoreCase = true)
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (activeNotePath != null) {
+            item(key = "toggle-active-bookmark") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onToggleActiveNoteBookmark)
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isActiveBookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = if (isActiveBookmarked) "Remove current note bookmark" else "Bookmark current note",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            }
+        }
+
+        if (bookmarks.isEmpty()) {
+            item(key = "empty-bookmarks") {
+                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)) {
+                    Text(
+                        text = "No bookmarks",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Bookmark the active note above or add bookmarks in .obsidian/bookmarks.json.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            items(bookmarks.indices.toList(), key = { idx -> "bm-root-$idx" }) { idx ->
+                BookmarkTreeItem(
+                    item = bookmarks[idx],
+                    depth = 0,
+                    onClickBookmark = { entry ->
+                        when (entry.kind) {
+                            "file" -> {
+                                val path = entry.path ?: return@BookmarkTreeItem
+                                val heading = entry.subpath?.let { sub ->
+                                    if (sub.startsWith("#") && !sub.startsWith("#^")) sub.drop(1) else null
+                                }
+                                onOpenNoteWithHeading(path, heading)
+                            }
+                            "folder" -> entry.path?.let(onExpandAndOpenFolder)
+                            "search" -> entry.query?.let(onRunSearchQuery)
+                            "url" -> entry.url?.let { raw -> runCatching { uriHandler.openUri(raw) } }
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookmarkTreeItem(
+    item: BookmarkEntry,
+    depth: Int,
+    onClickBookmark: (BookmarkEntry) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(true) }
+    val indent = (depth * 14).dp
+
+    if (item.kind == "group") {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(start = 8.dp + indent, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        ) {
+            Icon(
+                imageVector = if (expanded) Icons.Outlined.KeyboardArrowDown else Icons.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.Outlined.Folder,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = item.title.ifEmpty { "Group" },
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (expanded) {
+            item.items.forEach { child ->
+                BookmarkTreeItem(
+                    item = child,
+                    depth = depth + 1,
+                    onClickBookmark = onClickBookmark,
+                )
+            }
+        }
+    } else {
+        val icon = when (item.kind) {
+            "file" -> Icons.Outlined.Description
+            "folder" -> Icons.Outlined.Folder
+            "search" -> Icons.Outlined.Search
+            "url" -> Icons.Outlined.Language
+            "graph" -> Icons.Outlined.Hub
+            else -> Icons.Outlined.BookmarkBorder
+        }
+        val detail = when (item.kind) {
+            "file" -> item.path?.let { "$it${item.subpath ?: ""}" }
+            "search" -> item.query
+            "url" -> item.url
+            else -> null
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onClickBookmark(item) }
+                .padding(start = 8.dp + indent, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!detail.isNullOrEmpty()) {
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DrawerPropertiesPane(
+    properties: List<VaultPropertyEntry>,
+    onSelectProperty: (String) -> Unit,
+) {
+    var filter by remember { mutableStateOf("") }
+    val filtered = remember(properties, filter) {
+        val trimmed = filter.trim()
+        if (trimmed.isEmpty()) properties else properties.filter { it.name.contains(trimmed, ignoreCase = true) }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        OutlinedTextField(
+            value = filter,
+            onValueChange = { filter = it },
+            placeholder = { Text("Filter properties") },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            trailingIcon = {
+                if (filter.isNotEmpty()) {
+                    IconButton(onClick = { filter = "" }) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Clear filter")
+                    }
+                }
+            },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        ) {
+            if (filtered.isEmpty()) {
+                item(key = "empty-props") {
+                    Text(
+                        text = if (properties.isEmpty()) "No properties found in this vault." else "No matching properties.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            } else {
+                items(filtered, key = { it.name.lowercase() }) { prop ->
+                    val icon = when (prop.valueType) {
+                        "tags" -> Icons.Outlined.Tag
+                        "number" -> Icons.Outlined.Numbers
+                        "checkbox" -> Icons.Outlined.CheckBox
+                        "date" -> Icons.Outlined.Event
+                        "datetime" -> Icons.Outlined.Schedule
+                        "multitext" -> Icons.Outlined.FormatListBulleted
+                        "text", "aliases" -> Icons.Outlined.Notes
+                        else -> Icons.Outlined.HelpOutline
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectProperty(prop.name) }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = prop.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = prop.count.toString(),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DrawerTagsPane(
+    tags: List<VaultTagEntry>,
+    onSelectTag: (String) -> Unit,
+) {
+    var filter by remember { mutableStateOf("") }
+    val filtered = remember(tags, filter) {
+        val trimmed = filter.trim()
+        if (trimmed.isEmpty()) tags else tags.filter { it.name.contains(trimmed, ignoreCase = true) }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        OutlinedTextField(
+            value = filter,
+            onValueChange = { filter = it },
+            placeholder = { Text("Filter tags") },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            trailingIcon = {
+                if (filter.isNotEmpty()) {
+                    IconButton(onClick = { filter = "" }) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Clear filter")
+                    }
+                }
+            },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        ) {
+            if (filtered.isEmpty()) {
+                item(key = "empty-tags") {
+                    Text(
+                        text = if (tags.isEmpty()) "No tags found in this vault." else "No matching tags.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            } else {
+                items(filtered, key = { it.name.lowercase() }) { tag ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectTag(tag.name) }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Tag,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = tag.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = tag.count.toString(),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
