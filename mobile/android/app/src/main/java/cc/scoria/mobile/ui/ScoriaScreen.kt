@@ -1,7 +1,9 @@
 package cc.scoria.mobile.ui
 
 import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,11 +24,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Description
@@ -40,9 +45,11 @@ import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.KeyboardCommandKey
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.PictureAsPdf
@@ -68,6 +75,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Surface
@@ -83,14 +91,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cc.scoria.mobile.AppLanguage
 import cc.scoria.mobile.CommandItem
 import cc.scoria.mobile.DrawerTab
 import cc.scoria.mobile.FileEntry
@@ -99,9 +110,11 @@ import cc.scoria.mobile.MarkdownHtmlBuilder
 import cc.scoria.mobile.MobileSettings
 import cc.scoria.mobile.NoteTab
 import cc.scoria.mobile.NoteView
+import cc.scoria.mobile.R
 import cc.scoria.mobile.ScoriaBridge
 import cc.scoria.mobile.SettingsPatch
 import cc.scoria.mobile.VaultInfo
+import cc.scoria.mobile.VaultLocationSource
 import cc.scoria.mobile.VaultTreeNode
 import cc.scoria.mobile.VaultUiState
 import kotlinx.coroutines.launch
@@ -109,8 +122,10 @@ import kotlinx.coroutines.launch
 @Composable
 fun ScoriaAppScreen(
     state: VaultUiState,
+    onCreateVault: (String) -> Unit,
     onPickVault: () -> Unit,
     onReopenLastVault: () -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
     onRefresh: () -> Unit,
     onCloseVault: () -> Unit,
     onSelectDrawerTab: (DrawerTab) -> Unit,
@@ -150,8 +165,10 @@ fun ScoriaAppScreen(
     if (info == null) {
         WelcomeVaultScreen(
             state = state,
+            onCreateVault = onCreateVault,
             onPickVault = onPickVault,
             onReopenLastVault = onReopenLastVault,
+            onSelectLanguage = onSelectLanguage,
         )
     } else {
         VaultWorkspaceShell(
@@ -203,12 +220,122 @@ fun ScoriaAppScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WelcomeVaultScreen(
     state: VaultUiState,
+    onCreateVault: (String) -> Unit,
     onPickVault: () -> Unit,
     onReopenLastVault: () -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
 ) {
+    var showingCreateDialog by remember { mutableStateOf(false) }
+    var newVaultName by remember { mutableStateOf("") }
+    var showingLocationScreen by remember { mutableStateOf(false) }
+    var selectedLocationSource by remember { mutableStateOf(VaultLocationSource.ON_THIS_DEVICE) }
+    var languageMenuExpanded by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = showingLocationScreen) {
+        showingLocationScreen = false
+    }
+
+    if (showingLocationScreen) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("Where is your vault located?") },
+                    navigationIcon = {
+                        IconButton(onClick = { showingLocationScreen = false }) {
+                            Icon(Icons.Outlined.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                )
+            },
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.widthIn(max = 460.dp),
+                ) {
+                    Text(
+                        text = "Select where your existing Obsidian or Scoria vault is stored.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    LocationOptionCard(
+                        title = "On this device",
+                        subtitle = "Choose an existing folder using Android Storage Access Framework.",
+                        icon = Icons.Outlined.Folder,
+                        badge = null,
+                        selected = selectedLocationSource == VaultLocationSource.ON_THIS_DEVICE,
+                        onClick = { selectedLocationSource = VaultLocationSource.ON_THIS_DEVICE },
+                    )
+
+                    LocationOptionCard(
+                        title = "Github Repo (WIP)",
+                        subtitle = "Clone or sync a vault from a GitHub repository. Work in progress.",
+                        icon = Icons.Outlined.Code,
+                        badge = "WIP",
+                        selected = selectedLocationSource == VaultLocationSource.GITHUB_REPO,
+                        onClick = { selectedLocationSource = VaultLocationSource.GITHUB_REPO },
+                    )
+
+                    LocationOptionCard(
+                        title = "Other (WIP)",
+                        subtitle = "Import or connect from another vault provider. Work in progress.",
+                        icon = Icons.Outlined.MoreHoriz,
+                        badge = "WIP",
+                        selected = selectedLocationSource == VaultLocationSource.OTHER,
+                        onClick = { selectedLocationSource = VaultLocationSource.OTHER },
+                    )
+
+                    if (selectedLocationSource == VaultLocationSource.ON_THIS_DEVICE) {
+                        state.recentVaultName?.let { recent ->
+                            OutlinedButton(
+                                onClick = onReopenLastVault,
+                                enabled = !state.isLoading,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Outlined.History, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Reopen \"$recent\"")
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "This vault source is a work in progress and cannot be opened yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    state.errorMessage?.let { error ->
+                        ErrorCallout(error)
+                    }
+                }
+
+                Button(
+                    onClick = onPickVault,
+                    enabled = selectedLocationSource == VaultLocationSource.ON_THIS_DEVICE && !state.isLoading,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 460.dp),
+                ) {
+                    Text("Continue")
+                }
+            }
+        }
+        return
+    }
+
     Scaffold { innerPadding ->
         Column(
             modifier = Modifier
@@ -224,11 +351,12 @@ private fun WelcomeVaultScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.widthIn(max = 380.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.LocalFireDepartment,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(56.dp),
+                Image(
+                    painter = painterResource(id = R.drawable.scoria_mark),
+                    contentDescription = "Scoria icon",
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(16.dp)),
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
@@ -238,33 +366,34 @@ private fun WelcomeVaultScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Open an existing Obsidian or Scoria vault folder using Android Storage Access Framework to browse, read, search, and edit notes.",
+                    text = "Create a vault inside Scoria or open an existing Obsidian or Scoria vault folder to browse, read, search, and edit notes.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
                 Spacer(modifier = Modifier.height(24.dp))
                 Button(
-                    onClick = onPickVault,
+                    onClick = {
+                        newVaultName = ""
+                        showingCreateDialog = true
+                    },
                     enabled = !state.isLoading,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Outlined.CreateNewFolder, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Open Vault Folder")
+                    Text("Create a vault")
                 }
 
-                state.recentVaultName?.let { recent ->
-                    Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedButton(
-                        onClick = onReopenLastVault,
-                        enabled = !state.isLoading,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Outlined.History, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Reopen \"$recent\"")
-                    }
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = { showingLocationScreen = true },
+                    enabled = !state.isLoading,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Outlined.Folder, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Use my existing vault")
                 }
 
                 if (state.isLoading) {
@@ -278,11 +407,174 @@ private fun WelcomeVaultScreen(
                 }
             }
 
-            Text(
-                text = "scoria-mobile v${ScoriaBridge.version}",
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box {
+                    OutlinedButton(
+                        onClick = { languageMenuExpanded = true },
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Language,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Language: ${state.selectedLanguage.displayName}")
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = languageMenuExpanded,
+                        onDismissRequest = { languageMenuExpanded = false },
+                    ) {
+                        AppLanguage.entries.forEach { language ->
+                            DropdownMenuItem(
+                                text = { Text(language.displayName) },
+                                trailingIcon = if (state.selectedLanguage == language) {
+                                    { Icon(Icons.Outlined.Check, contentDescription = null) }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    languageMenuExpanded = false
+                                    onSelectLanguage(language)
+                                },
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = "scoria-mobile v${ScoriaBridge.version}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    if (showingCreateDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showingCreateDialog = false },
+            title = { Text("Create a vault") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Creates a new vault stored inside Scoria on this device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = newVaultName,
+                        onValueChange = { newVaultName = it },
+                        label = { Text("Vault name") },
+                        singleLine = true,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val name = newVaultName
+                        showingCreateDialog = false
+                        newVaultName = ""
+                        onCreateVault(name)
+                    },
+                ) {
+                    Text("Create")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        showingCreateDialog = false
+                        newVaultName = ""
+                    },
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun LocationOptionCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    badge: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        },
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            RadioButton(
+                selected = selected,
+                onClick = onClick,
             )
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (badge != null) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                        ) {
+                            Text(
+                                text = badge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

@@ -71,20 +71,27 @@ private struct WelcomeVaultView: View {
     @ObservedObject var store: VaultStore
     let onOpenPicker: () -> Void
 
+    @State private var showingCreateVaultPrompt = false
+    @State private var newVaultName = ""
+    @State private var showingLocationScreen = false
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
                 Spacer()
 
                 VStack(spacing: 12) {
-                    Image(systemName: "flame.fill")
-                        .font(.system(size: 52))
-                        .foregroundStyle(Color.accentColor)
+                    Image("ScoriaMark")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 72, height: 72)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .shadow(color: Color.black.opacity(0.08), radius: 6, y: 2)
 
                     Text("Scoria")
                         .font(.largeTitle.weight(.bold))
 
-                    Text("Open an existing Obsidian or Scoria vault folder from Files to browse, read, search, and edit notes.")
+                    Text("Create a vault inside Scoria or open an existing Obsidian or Scoria vault to browse, read, search, and edit notes.")
                         .font(.body)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -92,25 +99,26 @@ private struct WelcomeVaultView: View {
                 }
 
                 VStack(spacing: 12) {
-                    Button(action: onOpenPicker) {
-                        Label("Open Vault Folder", systemImage: "folder.badge.plus")
+                    Button {
+                        newVaultName = ""
+                        showingCreateVaultPrompt = true
+                    } label: {
+                        Label("Create a vault", systemImage: "plus.circle.fill")
                             .frame(maxWidth: 280)
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .disabled(store.isLoading)
 
-                    if let recentName = store.recentVaultName {
-                        Button {
-                            store.reopenLastVault()
-                        } label: {
-                            Label("Reopen \"\(recentName)\"", systemImage: "clock.arrow.circlepath")
-                                .frame(maxWidth: 280)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
-                        .disabled(store.isLoading)
+                    Button {
+                        showingLocationScreen = true
+                    } label: {
+                        Label("Use my existing vault", systemImage: "folder")
+                            .frame(maxWidth: 280)
                     }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .disabled(store.isLoading)
                 }
 
                 if store.isLoading {
@@ -125,13 +133,194 @@ private struct WelcomeVaultView: View {
 
                 Spacer()
 
-                Text("scoria-mobile v\(ScoriaBridge.version)")
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.tertiary)
-                    .padding(.bottom, 12)
+                VStack(spacing: 10) {
+                    Menu {
+                        ForEach(AppLanguage.allCases) { language in
+                            Button {
+                                store.setLanguage(language)
+                            } label: {
+                                if store.selectedLanguage == language {
+                                    Label(language.displayName, systemImage: "checkmark")
+                                } else {
+                                    Text(language.displayName)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "globe")
+                            Text("Language: \(store.selectedLanguage.displayName)")
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption2)
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+
+                    Text("scoria-mobile v\(ScoriaBridge.version)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.bottom, 12)
             }
             .padding(24)
+            .alert("Create a vault", isPresented: $showingCreateVaultPrompt) {
+                TextField("Vault name", text: $newVaultName)
+                Button("Cancel", role: .cancel) {
+                    newVaultName = ""
+                }
+                Button("Create") {
+                    let name = newVaultName
+                    newVaultName = ""
+                    store.createInAppVault(rawName: name)
+                }
+            } message: {
+                Text("Creates a new vault stored inside Scoria on this device.")
+            }
+            .navigationDestination(isPresented: $showingLocationScreen) {
+                VaultLocationPickerView(
+                    store: store,
+                    onChooseDeviceFolder: onOpenPicker
+                )
+            }
         }
+    }
+}
+
+private struct VaultLocationPickerView: View {
+    @ObservedObject var store: VaultStore
+    let onChooseDeviceFolder: () -> Void
+    @State private var selectedSource: VaultLocationSource = .onThisDevice
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Select where your existing Obsidian or Scoria vault is stored.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            VStack(spacing: 12) {
+                LocationChoiceCard(
+                    title: "On this device",
+                    subtitle: "Choose an existing folder from Files on this device.",
+                    systemImage: "folder",
+                    badge: nil,
+                    isSelected: selectedSource == .onThisDevice,
+                    onSelect: { selectedSource = .onThisDevice }
+                )
+
+                LocationChoiceCard(
+                    title: "Github Repo (WIP)",
+                    subtitle: "Clone or sync a vault from a GitHub repository. Work in progress.",
+                    systemImage: "chevron.left.forwardslash.chevron.right",
+                    badge: "WIP",
+                    isSelected: selectedSource == .githubRepo,
+                    onSelect: { selectedSource = .githubRepo }
+                )
+
+                LocationChoiceCard(
+                    title: "Other (WIP)",
+                    subtitle: "Import or connect from another vault provider. Work in progress.",
+                    systemImage: "ellipsis.circle",
+                    badge: "WIP",
+                    isSelected: selectedSource == .other,
+                    onSelect: { selectedSource = .other }
+                )
+            }
+
+            if selectedSource == .onThisDevice, let recentName = store.recentVaultName {
+                Button {
+                    store.reopenLastVault()
+                } label: {
+                    Label("Reopen \"\(recentName)\"", systemImage: "clock.arrow.circlepath")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .disabled(store.isLoading)
+            }
+
+            if selectedSource != .onThisDevice {
+                Text("This vault source is a work in progress and cannot be opened yet.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            if let errorMessage = store.errorMessage {
+                ErrorCallout(message: errorMessage)
+            }
+
+            Spacer()
+
+            Button(action: onChooseDeviceFolder) {
+                Text("Continue")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(selectedSource != .onThisDevice || store.isLoading)
+        }
+        .padding(24)
+        .navigationTitle("Where is your vault located?")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct LocationChoiceCard: View {
+    let title: String
+    let subtitle: String
+    let systemImage: String
+    let badge: String?
+    let isSelected: Bool
+    let onSelect: () -> Void
+
+    var body: some View {
+        Button(action: onSelect) {
+            HStack(spacing: 14) {
+                Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+
+                Image(systemName: systemImage)
+                    .font(.title3)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 28)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(title)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                        if let badge {
+                            Text(badge)
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(.quaternary, in: Capsule())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                }
+
+                Spacer()
+            }
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isSelected ? Color.accentColor.opacity(0.08) : Color.secondary.opacity(0.06))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(isSelected ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: isSelected ? 1.5 : 1)
+            )
+        }
+        .buttonStyle(.plain)
     }
 }
 

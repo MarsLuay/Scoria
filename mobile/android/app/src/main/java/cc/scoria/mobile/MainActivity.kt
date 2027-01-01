@@ -34,8 +34,10 @@ class MainActivity : ComponentActivity() {
             ) {
                 ScoriaAppScreen(
                     state = uiState,
+                    onCreateVault = { viewModel.createInAppVault(it) },
                     onPickVault = { folderPicker.launch(null) },
                     onReopenLastVault = { viewModel.reopenLastVault() },
+                    onSelectLanguage = { viewModel.setLanguage(it) },
                     onRefresh = { viewModel.refresh() },
                     onCloseVault = { viewModel.closeVault() },
                     onSelectDrawerTab = { viewModel.selectDrawerTab(it) },

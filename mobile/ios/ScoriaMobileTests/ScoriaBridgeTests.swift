@@ -212,4 +212,26 @@ final class ScoriaBridgeTests: XCTestCase {
             XCTAssertFalse(error.localizedDescription.isEmpty)
         }
     }
+
+    @MainActor
+    func testVaultNameSanitizationAndLanguagePersistence() {
+        XCTAssertEqual(VaultStore.sanitizeVaultName("  Field Notes  "), "Field Notes")
+        XCTAssertNil(VaultStore.sanitizeVaultName("   "))
+        XCTAssertNil(VaultStore.sanitizeVaultName(".."))
+        XCTAssertNil(VaultStore.sanitizeVaultName("bad/name"))
+        XCTAssertNil(VaultStore.sanitizeVaultName("bad\\name"))
+
+        let suite = "cc.scoria.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = VaultStore(defaults: defaults)
+        XCTAssertEqual(store.selectedLanguage, .en)
+        store.setLanguage(.ja)
+        XCTAssertEqual(store.selectedLanguage, .ja)
+
+        let reloaded = VaultStore(defaults: defaults)
+        XCTAssertEqual(reloaded.selectedLanguage, .ja)
+        XCTAssertEqual(VaultLocationSource.allCases, [.onThisDevice, .githubRepo, .other])
+    }
 }

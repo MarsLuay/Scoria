@@ -1,6 +1,46 @@
 import Foundation
 import SwiftUI
 
+enum AppLanguage: String, CaseIterable, Identifiable {
+    case en
+    case es
+    case fr
+    case de
+    case it
+    case pt
+    case ja
+    case ko
+    case zhHans = "zh-Hans"
+    case zhHant = "zh-Hant"
+    case ar
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .en: return "English"
+        case .es: return "Español"
+        case .fr: return "Français"
+        case .de: return "Deutsch"
+        case .it: return "Italiano"
+        case .pt: return "Português"
+        case .ja: return "日本語"
+        case .ko: return "한국어"
+        case .zhHans: return "中文 (简体)"
+        case .zhHant: return "中文 (繁體)"
+        case .ar: return "العربية"
+        }
+    }
+}
+
+enum VaultLocationSource: String, CaseIterable, Identifiable {
+    case onThisDevice
+    case githubRepo
+    case other
+
+    var id: String { rawValue }
+}
+
 enum DrawerTab: String, CaseIterable, Identifiable {
     case files = "Files"
     case search = "Search"
@@ -316,6 +356,7 @@ final class VaultStore: ObservableObject {
 
     @Published var showingNewNotePrompt = false
     @Published var showingSettings = false
+    @Published var selectedLanguage: AppLanguage
     @Published private(set) var settings: MobileSettings?
     @Published private(set) var themeCss = ""
 
@@ -327,14 +368,61 @@ final class VaultStore: ObservableObject {
     private enum DefaultsKey {
         static let bookmarkData = "scoria.mobile.lastVaultBookmark"
         static let vaultName = "scoria.mobile.lastVaultName"
+        static let appLanguage = "scoria.mobile.appLanguage"
     }
 
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        let savedLanguage = defaults.string(forKey: DefaultsKey.appLanguage).flatMap(AppLanguage.init(rawValue:))
+        self.selectedLanguage = savedLanguage ?? .en
         if defaults.data(forKey: DefaultsKey.bookmarkData) != nil {
             self.recentVaultName = defaults.string(forKey: DefaultsKey.vaultName)
+        }
+    }
+
+    func setLanguage(_ language: AppLanguage) {
+        selectedLanguage = language
+        defaults.set(language.rawValue, forKey: DefaultsKey.appLanguage)
+    }
+
+    static func sanitizeVaultName(_ rawName: String) -> String? {
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed != ".",
+              trimmed != "..",
+              !trimmed.contains("/"),
+              !trimmed.contains("\\"),
+              !trimmed.contains(":") else {
+            return nil
+        }
+        return trimmed
+    }
+
+    func createInAppVault(rawName: String) {
+        guard let vaultName = Self.sanitizeVaultName(rawName) else {
+            errorMessage = "Enter a valid vault name without / or \\ characters."
+            return
+        }
+        guard let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            errorMessage = "Unable to locate Scoria's on-device vault directory."
+            return
+        }
+
+        let vaultURL = docsURL.appendingPathComponent(vaultName, isDirectory: true)
+        let configURL = vaultURL.appendingPathComponent(".obsidian", isDirectory: true)
+
+        if FileManager.default.fileExists(atPath: vaultURL.path) {
+            errorMessage = "A vault named \"\(vaultName)\" already exists in the app."
+            return
+        }
+
+        do {
+            try FileManager.default.createDirectory(at: configURL, withIntermediateDirectories: true)
+            openVault(at: vaultURL, saveBookmark: true)
+        } catch {
+            errorMessage = "Could not create vault: \(error.localizedDescription)"
         }
     }
 

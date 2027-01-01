@@ -148,5 +148,17 @@ class VaultModelTest {
         )
         assertTrue(themedHtml.contains("theme-dark"))
         assertTrue(themedHtml.contains("--interactive-accent: #ca2b27;"))
+
+        assertEquals(AppLanguage.EN, AppLanguage.fromCode(null))
+        assertEquals(AppLanguage.EN, AppLanguage.fromCode("unknown"))
+        assertEquals(AppLanguage.JA, AppLanguage.fromCode("ja"))
+        assertEquals(
+            listOf(
+                VaultLocationSource.ON_THIS_DEVICE,
+                VaultLocationSource.GITHUB_REPO,
+                VaultLocationSource.OTHER,
+            ),
+            VaultLocationSource.entries,
+        )
     }
 }

@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +15,31 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+enum class AppLanguage(val code: String, val displayName: String) {
+    EN("en", "English"),
+    ES("es", "Español"),
+    FR("fr", "Français"),
+    DE("de", "Deutsch"),
+    IT("it", "Italiano"),
+    PT("pt", "Português"),
+    JA("ja", "日本語"),
+    KO("ko", "한국어"),
+    ZH_HANS("zh-Hans", "中文 (简体)"),
+    ZH_HANT("zh-Hant", "中文 (繁體)"),
+    AR("ar", "العربية");
+
+    companion object {
+        fun fromCode(code: String?): AppLanguage =
+            entries.firstOrNull { it.code == code } ?: EN
+    }
+}
+
+enum class VaultLocationSource {
+    ON_THIS_DEVICE,
+    GITHUB_REPO,
+    OTHER,
+}
 
 enum class DrawerTab(val label: String) {
     FILES("Files"),
@@ -89,6 +115,7 @@ data class VaultUiState(
     val inspectorPanel: InspectorPanel = InspectorPanel.OUTLINE,
     val showingNewNoteDialog: Boolean = false,
     val showingSettings: Boolean = false,
+    val selectedLanguage: AppLanguage = AppLanguage.EN,
     val settings: MobileSettings? = null,
     val themeCss: String = "",
     val selectedFile: FileEntry? = null,
@@ -121,12 +148,17 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val sessionMutex = Mutex()
     private var activeSession: ScoriaVaultSession? = null
     private var activeTreeUri: Uri? = null
+    private var activeLocalPath: String? = null
     private var latestSyncToken: Long = 0L
 
     private val _uiState = MutableStateFlow(
         VaultUiState(
             recentVaultName = prefs.getString(KEY_RECENT_NAME, null)
-                ?.takeIf { prefs.getString(KEY_RECENT_URI, null) != null },
+                ?.takeIf {
+                    prefs.getString(KEY_RECENT_URI, null) != null ||
+                        prefs.getString(KEY_RECENT_LOCAL_PATH, null) != null
+                },
+            selectedLanguage = AppLanguage.fromCode(prefs.getString(KEY_APP_LANGUAGE, null)),
         )
     )
     val uiState: StateFlow<VaultUiState> = _uiState.asStateFlow()
@@ -137,26 +169,62 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         activeSession = null
     }
 
+    fun setLanguage(language: AppLanguage) {
+        prefs.edit().putString(KEY_APP_LANGUAGE, language.code).apply()
+        _uiState.update { it.copy(selectedLanguage = language) }
+    }
+
+    fun createInAppVault(rawName: String) {
+        val vaultName = sanitizeVaultName(rawName)
+        if (vaultName == null) {
+            _uiState.update { it.copy(errorMessage = "Enter a valid vault name without / or \\ characters.") }
+            return
+        }
+        val vaultsRoot = File(getApplication<Application>().filesDir, "vaults")
+        val vaultDir = File(vaultsRoot, vaultName)
+        if (vaultDir.exists()) {
+            _uiState.update { it.copy(errorMessage = "A vault named \"$vaultName\" already exists in the app.") }
+            return
+        }
+        val configDir = File(vaultDir, ".obsidian")
+        if (!configDir.mkdirs() && !configDir.isDirectory) {
+            _uiState.update { it.copy(errorMessage = "Unable to create vault folder inside the app.") }
+            return
+        }
+        loadLocalDirectory(vaultDir, persistSelection = true)
+    }
+
     fun openTreeUri(uri: Uri) {
         loadVault(uri, persistSelection = true)
     }
 
     fun reopenLastVault() {
-        val raw = prefs.getString(KEY_RECENT_URI, null)
-        if (raw == null) {
-            _uiState.update { it.copy(errorMessage = "No saved vault folder found.") }
+        val rawUri = prefs.getString(KEY_RECENT_URI, null)
+        if (rawUri != null) {
+            loadVault(Uri.parse(rawUri), persistSelection = true)
             return
         }
-        loadVault(Uri.parse(raw), persistSelection = true)
+        val localPath = prefs.getString(KEY_RECENT_LOCAL_PATH, null)
+        if (localPath != null) {
+            loadLocalDirectory(File(localPath), persistSelection = true)
+            return
+        }
+        _uiState.update { it.copy(errorMessage = "No saved vault folder found.") }
     }
 
     fun refresh() {
-        val current = activeTreeUri ?: return
-        loadVault(current, persistSelection = false)
+        activeTreeUri?.let {
+            loadVault(it, persistSelection = false)
+            return
+        }
+        activeLocalPath?.let {
+            loadLocalDirectory(File(it), persistSelection = false)
+        }
     }
 
     fun closeVault() {
         activeTreeUri = null
+        activeLocalPath = null
         viewModelScope.launch(Dispatchers.IO) {
             sessionMutex.withLock {
                 activeSession?.close()
@@ -793,84 +861,29 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun loadVault(uri: Uri, persistSelection: Boolean) {
-        val switchingUri = activeTreeUri != uri
+        val switchingSource = activeTreeUri != uri || activeLocalPath != null
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
 
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                sessionMutex.withLock {
-                    runCatching {
-                        val context = getApplication<Application>()
-                        val resolved = SafVaultResolver.resolve(context, uri)
-                        val session = ScoriaVaultSession(resolved.rootPath)
-                        val rawInfo = session.info()
-                        val displayInfo = if (resolved.isSafSnapshot && resolved.displayName.isNotBlank()) {
-                            rawInfo.copy(name = resolved.displayName)
-                        } else {
-                            rawInfo
-                        }
-                        val listing = session.listFiles()
-                        val tree = VaultTreeBuilder.build(listing)
-                        val settings = session.settings()
-                        val themeCss = session.themeCss()
-                        val initialPath = defaultEntryNotePath(listing)
-                        val initialNote = initialPath?.let { runCatching { session.readNote(it) }.getOrNull() }
-                        activeSession?.close()
-                        activeSession = session
-                        VaultLoadResult(displayInfo, listing, tree, resolved, initialNote, settings, themeCss)
-                    }
+                openSession {
+                    val context = getApplication<Application>()
+                    val resolved = SafVaultResolver.resolve(context, uri)
+                    resolved to openVaultSession(resolved.rootPath, resolved.displayName, resolved.isSafSnapshot)
                 }
             }
 
-            result.onSuccess { loaded ->
+            result.onSuccess { (resolved, loaded) ->
                 activeTreeUri = uri
+                activeLocalPath = null
                 if (persistSelection) {
                     prefs.edit()
                         .putString(KEY_RECENT_URI, uri.toString())
+                        .remove(KEY_RECENT_LOCAL_PATH)
                         .putString(KEY_RECENT_NAME, loaded.info.name)
                         .apply()
                 }
-                _uiState.update { current ->
-                    val currentActivePath = current.activeNote?.path
-                    if (switchingUri || current.tabs.isEmpty()) {
-                        val initialTab = loaded.initialNote?.let { NoteTab(history = listOf(it.path)) }
-                        current.copy(
-                            sessionInfo = loaded.info,
-                            listing = loaded.listing,
-                            treeNodes = loaded.tree,
-                            expandedFolders = emptySet(),
-                            tabs = initialTab?.let { listOf(it) } ?: emptyList(),
-                            activeTabId = initialTab?.id,
-                            activeNote = loaded.initialNote,
-                            activeRootPath = loaded.resolved.rootPath,
-                            settings = loaded.settings,
-                            themeCss = loaded.themeCss,
-                            isEditing = false,
-                            editorState = null,
-                            recentVaultName = loaded.info.name,
-                            isSafSnapshot = loaded.resolved.isSafSnapshot,
-                            isLoading = false,
-                            errorMessage = null,
-                        )
-                    } else {
-                        current.copy(
-                            sessionInfo = loaded.info,
-                            listing = loaded.listing,
-                            treeNodes = loaded.tree,
-                            activeRootPath = loaded.resolved.rootPath,
-                            settings = loaded.settings,
-                            themeCss = loaded.themeCss,
-                            recentVaultName = loaded.info.name,
-                            isSafSnapshot = loaded.resolved.isSafSnapshot,
-                            isLoading = false,
-                            errorMessage = null,
-                        ).also {
-                            if (currentActivePath != null) {
-                                loadNoteIntoActiveView(currentActivePath)
-                            }
-                        }
-                    }
-                }
+                applyLoadedVault(loaded, switchingSource, resolved.rootPath, resolved.isSafSnapshot)
             }.onFailure { error ->
                 _uiState.update {
                     it.copy(
@@ -882,11 +895,119 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun loadLocalDirectory(dir: File, persistSelection: Boolean) {
+        val path = dir.absolutePath
+        val switchingSource = activeLocalPath != path || activeTreeUri != null
+        _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                openSession {
+                    openVaultSession(path, dir.name, isSafSnapshot = false)
+                }
+            }
+
+            result.onSuccess { loaded ->
+                activeTreeUri = null
+                activeLocalPath = path
+                if (persistSelection) {
+                    prefs.edit()
+                        .remove(KEY_RECENT_URI)
+                        .putString(KEY_RECENT_LOCAL_PATH, path)
+                        .putString(KEY_RECENT_NAME, loaded.info.name)
+                        .apply()
+                }
+                applyLoadedVault(loaded, switchingSource, path, isSafSnapshot = false)
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = error.message ?: "Unable to open vault folder.",
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun <T> openSession(block: () -> T): Result<T> =
+        sessionMutex.withLock { runCatching(block) }
+
+    private fun openVaultSession(
+        rootPath: String,
+        displayNameOverride: String,
+        isSafSnapshot: Boolean,
+    ): VaultLoadResult {
+        val session = ScoriaVaultSession(rootPath)
+        val rawInfo = session.info()
+        val displayInfo = if (isSafSnapshot && displayNameOverride.isNotBlank()) {
+            rawInfo.copy(name = displayNameOverride)
+        } else {
+            rawInfo
+        }
+        val listing = session.listFiles()
+        val tree = VaultTreeBuilder.build(listing)
+        val settings = session.settings()
+        val themeCss = session.themeCss()
+        val initialPath = defaultEntryNotePath(listing)
+        val initialNote = initialPath?.let { runCatching { session.readNote(it) }.getOrNull() }
+        activeSession?.close()
+        activeSession = session
+        return VaultLoadResult(displayInfo, listing, tree, initialNote, settings, themeCss)
+    }
+
+    private fun applyLoadedVault(
+        loaded: VaultLoadResult,
+        switchingSource: Boolean,
+        rootPath: String,
+        isSafSnapshot: Boolean,
+    ) {
+        _uiState.update { current ->
+            val currentActivePath = current.activeNote?.path
+            if (switchingSource || current.tabs.isEmpty()) {
+                val initialTab = loaded.initialNote?.let { NoteTab(history = listOf(it.path)) }
+                current.copy(
+                    sessionInfo = loaded.info,
+                    listing = loaded.listing,
+                    treeNodes = loaded.tree,
+                    expandedFolders = emptySet(),
+                    tabs = initialTab?.let { listOf(it) } ?: emptyList(),
+                    activeTabId = initialTab?.id,
+                    activeNote = loaded.initialNote,
+                    activeRootPath = rootPath,
+                    settings = loaded.settings,
+                    themeCss = loaded.themeCss,
+                    isEditing = false,
+                    editorState = null,
+                    recentVaultName = loaded.info.name,
+                    isSafSnapshot = isSafSnapshot,
+                    isLoading = false,
+                    errorMessage = null,
+                )
+            } else {
+                current.copy(
+                    sessionInfo = loaded.info,
+                    listing = loaded.listing,
+                    treeNodes = loaded.tree,
+                    activeRootPath = rootPath,
+                    settings = loaded.settings,
+                    themeCss = loaded.themeCss,
+                    recentVaultName = loaded.info.name,
+                    isSafSnapshot = isSafSnapshot,
+                    isLoading = false,
+                    errorMessage = null,
+                ).also {
+                    if (currentActivePath != null) {
+                        loadNoteIntoActiveView(currentActivePath)
+                    }
+                }
+            }
+        }
+    }
+
     private data class VaultLoadResult(
         val info: VaultInfo,
         val listing: VaultListing,
         val tree: List<VaultTreeNode>,
-        val resolved: ResolvedVaultLocation,
         val initialNote: NoteView?,
         val settings: MobileSettings,
         val themeCss: String,
@@ -895,7 +1016,23 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         const val PREFS_NAME = "scoria_mobile_prefs"
         const val KEY_RECENT_URI = "recent_tree_uri"
+        const val KEY_RECENT_LOCAL_PATH = "recent_local_path"
         const val KEY_RECENT_NAME = "recent_vault_name"
+        const val KEY_APP_LANGUAGE = "app_language"
+
+        fun sanitizeVaultName(rawName: String): String? {
+            val trimmed = rawName.trim()
+            if (trimmed.isEmpty() ||
+                trimmed == "." ||
+                trimmed == ".." ||
+                trimmed.contains('/') ||
+                trimmed.contains('\\') ||
+                trimmed.contains(':')
+            ) {
+                return null
+            }
+            return trimmed
+        }
 
         val EDITOR_ACTION_MAP = mapOf(
             "editor:undo" to "undo",
