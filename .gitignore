@@ -36,6 +36,7 @@ Untitled [0-9]*.base
 # Android Gradle and generated Rust JNI build artifacts.
 /mobile/android/.gradle/
 /mobile/android/.cxx/
+/mobile/android/build/
 /mobile/android/local.properties
 /mobile/android/app/build/
 /mobile/android/app/.cxx/
