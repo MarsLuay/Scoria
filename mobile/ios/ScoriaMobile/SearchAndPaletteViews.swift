@@ -121,6 +121,7 @@ private struct HighlightedSnippetText: View {
 struct QuickSwitcherSheet: View {
     @ObservedObject var store: VaultStore
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var isSearchFocused: Bool
 
     private var trimmedQuery: String {
         store.quickSwitchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -136,51 +137,105 @@ struct QuickSwitcherSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if !trimmedQuery.isEmpty && !hasExactMatch {
-                    Button {
-                        store.createAndOpenNote(rawTitle: trimmedQuery)
-                    } label: {
-                        Label("Create \"\(trimmedQuery)\"", systemImage: "plus.circle.fill")
-                            .foregroundStyle(Color.accentColor)
-                    }
-                }
-
-                ForEach(store.quickSwitchHits) { hit in
-                    Button {
-                        if hit.kind == "markdown" {
-                            store.openNote(at: hit.path)
-                        } else if let entry = store.listing?.files.first(where: { $0.path == hit.path }) {
-                            store.selectedFile = entry
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField(
+                        "Find or create a note...",
+                        text: Binding(
+                            get: { store.quickSwitchQuery },
+                            set: { store.runQuickSwitch($0) }
+                        )
+                    )
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($isSearchFocused)
+                    .submitLabel(.go)
+                    .onSubmit {
+                        if let first = store.quickSwitchHits.first {
+                            if first.kind == "markdown" {
+                                store.openNote(at: first.path)
+                            } else if let entry = store.listing?.files.first(where: { $0.path == first.path }) {
+                                store.selectedFile = entry
+                            }
+                            dismiss()
+                        } else if !trimmedQuery.isEmpty {
+                            store.createAndOpenNote(rawTitle: trimmedQuery)
+                            dismiss()
                         }
-                        dismiss()
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(MarkdownDocumentHTML.displayTitle(for: hit.path))
-                                .foregroundStyle(.primary)
-                                .fontWeight(.medium)
-                            Text(hit.path)
-                                .font(.caption)
+                    }
+
+                    if !store.quickSwitchQuery.isEmpty {
+                        Button {
+                            store.runQuickSwitch("")
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(.secondary)
                         }
                     }
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 8)
+
+                List {
+                    if !trimmedQuery.isEmpty && !hasExactMatch {
+                        Button {
+                            store.createAndOpenNote(rawTitle: trimmedQuery)
+                            dismiss()
+                        } label: {
+                            Label("Create \"\(trimmedQuery)\"", systemImage: "plus.circle.fill")
+                                .foregroundStyle(store.resolvedAccentColor)
+                        }
+                        .listRowBackground(Color.clear)
+                    }
+
+                    if store.quickSwitchHits.isEmpty && trimmedQuery.isEmpty {
+                        Text("No notes in this vault yet. Type a name above to create one.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    } else {
+                        ForEach(store.quickSwitchHits) { hit in
+                            Button {
+                                if hit.kind == "markdown" {
+                                    store.openNote(at: hit.path)
+                                } else if let entry = store.listing?.files.first(where: { $0.path == hit.path }) {
+                                    store.selectedFile = entry
+                                }
+                                dismiss()
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(MarkdownDocumentHTML.displayTitle(for: hit.path))
+                                        .foregroundStyle(.primary)
+                                        .fontWeight(.medium)
+                                    Text(hit.path)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .listRowBackground(Color.clear)
+                        }
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
-            .listStyle(.plain)
-            .searchable(
-                text: Binding(
-                    get: { store.quickSwitchQuery },
-                    set: { store.runQuickSwitch($0) }
-                ),
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "Find or create a note..."
-            )
+            .background(Color(.systemBackground).ignoresSafeArea())
             .navigationTitle("Quick Switcher")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
                 }
+            }
+            .onAppear {
+                isSearchFocused = true
             }
         }
     }
@@ -189,55 +244,86 @@ struct QuickSwitcherSheet: View {
 struct CommandPaletteSheet: View {
     @ObservedObject var store: VaultStore
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var isSearchFocused: Bool
 
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(store.commandItems) { cmd in
-                    Button {
-                        store.executeCommand(cmd)
-                    } label: {
-                        HStack(spacing: 10) {
-                            if cmd.pinned {
-                                Image(systemName: "pin.fill")
-                                    .font(.caption)
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(cmd.name)
-                                    .foregroundStyle(cmd.executableOnMobile ? .primary : .secondary)
-                                Text(cmd.id)
-                                    .font(.caption2.monospaced())
-                                    .foregroundStyle(.tertiary)
-                            }
-                            Spacer()
-                            if let hotkey = cmd.hotkey {
-                                Text(hotkey)
-                                    .font(.caption2.monospaced())
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 3)
-                                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 5))
-                                    .foregroundStyle(.secondary)
-                            }
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField(
+                        "Run a Scoria command...",
+                        text: Binding(
+                            get: { store.commandQuery },
+                            set: { store.runCommandSearch($0) }
+                        )
+                    )
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($isSearchFocused)
+
+                    if !store.commandQuery.isEmpty {
+                        Button {
+                            store.runCommandSearch("")
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 8)
+
+                List {
+                    ForEach(store.commandItems) { cmd in
+                        Button {
+                            store.executeCommand(cmd)
+                        } label: {
+                            HStack(spacing: 10) {
+                                if cmd.pinned {
+                                    Image(systemName: "pin.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(store.resolvedAccentColor)
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(cmd.name)
+                                        .foregroundStyle(cmd.executableOnMobile ? .primary : .secondary)
+                                    Text(cmd.id)
+                                        .font(.caption2.monospaced())
+                                        .foregroundStyle(.tertiary)
+                                }
+                                Spacer()
+                                if let hotkey = cmd.hotkey {
+                                    Text(hotkey)
+                                        .font(.caption2.monospaced())
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 3)
+                                        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 5))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .listRowBackground(Color.clear)
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
-            .listStyle(.plain)
-            .searchable(
-                text: Binding(
-                    get: { store.commandQuery },
-                    set: { store.runCommandSearch($0) }
-                ),
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "Run a Scoria command..."
-            )
+            .background(Color(.systemBackground).ignoresSafeArea())
             .navigationTitle("Command Palette")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
                 }
+            }
+            .onAppear {
+                isSearchFocused = true
             }
         }
     }

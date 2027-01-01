@@ -37,28 +37,40 @@ struct ContentView: View {
                 }
             )
             .ignoresSafeArea()
+            .preferredColorScheme(store.resolvedColorScheme)
         }
         .sheet(item: $store.selectedFile) { entry in
             FileMetadataSheet(entry: entry)
                 .tint(store.resolvedAccentColor)
+                .preferredColorScheme(store.resolvedColorScheme)
         }
         .sheet(isPresented: $showingTabsSheet) {
             TabsSwitcherSheet(store: store, isPresented: $showingTabsSheet)
                 .tint(store.resolvedAccentColor)
+                .preferredColorScheme(store.resolvedColorScheme)
         }
         .sheet(isPresented: $store.showingQuickSwitcher) {
             QuickSwitcherSheet(store: store)
                 .tint(store.resolvedAccentColor)
+                .preferredColorScheme(store.resolvedColorScheme)
         }
         .sheet(isPresented: $store.showingCommandPalette) {
             CommandPaletteSheet(store: store)
                 .tint(store.resolvedAccentColor)
+                .preferredColorScheme(store.resolvedColorScheme)
         }
         .sheet(isPresented: $store.showingSettings) {
             SettingsSheetView(store: store)
                 .tint(store.resolvedAccentColor)
+                .preferredColorScheme(store.resolvedColorScheme)
         }
         .preferredColorScheme(store.resolvedColorScheme)
+        .onAppear {
+            syncWindowInterfaceStyle(store.resolvedColorScheme)
+        }
+        .onChange(of: store.resolvedColorScheme) { nextScheme in
+            syncWindowInterfaceStyle(nextScheme)
+        }
         .alert("New Note", isPresented: $store.showingNewNotePrompt) {
             TextField("Note title or path", text: $newNoteTitle)
             Button("Cancel", role: .cancel) {
@@ -84,6 +96,25 @@ struct ContentView: View {
             }
         } message: {
             Text("Creates a new folder in the vault.")
+        }
+    }
+
+    private func syncWindowInterfaceStyle(_ scheme: ColorScheme?) {
+        let style: UIUserInterfaceStyle
+        switch scheme {
+        case .dark:
+            style = .dark
+        case .light:
+            style = .light
+        case .none:
+            style = .unspecified
+        @unknown default:
+            style = .unspecified
+        }
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows {
+                window.overrideUserInterfaceStyle = style
+            }
         }
     }
 }
