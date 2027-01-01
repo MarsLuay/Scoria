@@ -412,33 +412,7 @@ private struct VaultWorkspaceShell: View {
                     .accessibilityHidden(!store.isRightDrawerOpen)
                 }
 
-                VStack(spacing: 0) {
-                    TopReaderHeader(
-                        store: store,
-                        info: info,
-                        onToggleLeftSidebar: {
-                            withAnimation(springAnim) {
-                                store.isRightDrawerOpen = false
-                                store.isDrawerOpen.toggle()
-                            }
-                        },
-                        onToggleRightSidebar: {
-                            withAnimation(springAnim) {
-                                if store.isRightDrawerOpen {
-                                    store.isRightDrawerOpen = false
-                                } else {
-                                    store.openRightSideView(store.inspectorPanel)
-                                }
-                            }
-                        }
-                    )
-
-                    if let errorMessage = store.errorMessage {
-                        ErrorCallout(message: errorMessage)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                    }
-
+                ZStack {
                     ReaderBodyPane(
                         store: store,
                         info: info,
@@ -450,12 +424,45 @@ private struct VaultWorkspaceShell: View {
                         }
                     )
 
-                    BottomMobileNavBar(
-                        store: store,
-                        onQuickSwitch: { store.openQuickSwitcher() },
-                        onShowTabs: { showingTabsSheet = true },
-                        onShowCommands: { store.openCommandPalette() }
-                    )
+                    VStack(spacing: 0) {
+                        TopReaderHeader(
+                            store: store,
+                            info: info,
+                            onToggleLeftSidebar: {
+                                withAnimation(springAnim) {
+                                    store.isRightDrawerOpen = false
+                                    store.isDrawerOpen.toggle()
+                                }
+                            },
+                            onToggleRightSidebar: {
+                                withAnimation(springAnim) {
+                                    if store.isRightDrawerOpen {
+                                        store.isRightDrawerOpen = false
+                                    } else {
+                                        store.openRightSideView(store.inspectorPanel)
+                                    }
+                                }
+                            },
+                            onShowCommands: { store.openCommandPalette() }
+                        )
+
+                        if let errorMessage = store.errorMessage {
+                            ErrorCallout(message: errorMessage)
+                                .padding(.horizontal, 16)
+                                .padding(.top, 8)
+                        }
+
+                        Spacer(minLength: 0)
+
+                        if !store.isEditing {
+                            BottomMobileNavBar(
+                                store: store,
+                                onQuickSwitch: { store.openQuickSwitcher() },
+                                onShowTabs: { showingTabsSheet = true },
+                                onCreateNote: { store.showingNewNotePrompt = true }
+                            )
+                        }
+                    }
                 }
                 .background(Color(.systemBackground).ignoresSafeArea())
                 .overlay {
@@ -698,6 +705,7 @@ private struct TopReaderHeader: View {
     let info: VaultInfo
     let onToggleLeftSidebar: () -> Void
     let onToggleRightSidebar: () -> Void
+    let onShowCommands: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -705,68 +713,113 @@ private struct TopReaderHeader: View {
                 Image(systemName: "sidebar.left")
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(.primary)
-                    .frame(width: 36, height: 36)
-                    .background(Color(.tertiarySystemFill), in: Circle())
+                    .frame(width: 40, height: 40)
+                    .background(Color(.secondarySystemBackground).opacity(0.92), in: Circle())
+                    .overlay(Circle().stroke(Color.primary.opacity(0.10), lineWidth: 0.75))
             }
             .accessibilityLabel("Toggle left sidebar")
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(store.activeTab?.title ?? info.name)
-                    .font(.headline)
-                    .lineLimit(1)
-                if let note = store.activeNote {
-                    let parent = (note.path as NSString).deletingLastPathComponent
-                    Text(parent.isEmpty || parent == "." ? info.name : "\(info.name) / \(parent)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
 
             Spacer()
 
             if store.isLoading {
                 ProgressView()
                     .controlSize(.small)
+                    .padding(.trailing, 4)
             }
 
-            if store.isEditing, store.editorState?.dirty == true {
-                Button {
-                    store.saveCurrentEdit()
-                } label: {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.title3)
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 34, height: 34)
+            if store.isEditing {
+                HStack(spacing: 4) {
+                    if store.editorState?.dirty == true {
+                        Button {
+                            store.saveCurrentEdit()
+                        } label: {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(store.resolvedAccentColor)
+                                .frame(width: 34, height: 34)
+                        }
+                        .accessibilityLabel("Save note")
+                    }
+
+                    Button {
+                        store.toggleEditMode()
+                    } label: {
+                        Image(systemName: "book.pages")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .frame(width: 34, height: 34)
+                    }
+                    .accessibilityLabel("Switch to reading view")
                 }
-                .accessibilityLabel("Save note")
+                .padding(.horizontal, 6)
+                .frame(height: 40)
+                .background(Color(.secondarySystemBackground).opacity(0.92), in: Capsule())
+                .overlay(Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 0.75))
             }
 
-            Button {
-                store.toggleEditMode()
-            } label: {
-                Image(systemName: store.isEditing ? "book.pages" : "square.and.pencil")
-                    .font(.title3)
-                    .frame(width: 34, height: 34)
-            }
-            .disabled(store.activeNote == nil)
-            .accessibilityLabel(store.isEditing ? "Switch to reading view" : "Edit note")
+            HStack(spacing: 2) {
+                Menu {
+                    if store.activeNote != nil {
+                        Button {
+                            store.toggleEditMode()
+                        } label: {
+                            Label(
+                                store.isEditing ? "Switch to reading view" : "Edit note",
+                                systemImage: store.isEditing ? "book.pages" : "square.and.pencil"
+                            )
+                        }
+                    }
+                    if store.isEditing, store.editorState?.dirty == true {
+                        Button {
+                            store.saveCurrentEdit()
+                        } label: {
+                            Label("Save note", systemImage: "checkmark.circle")
+                        }
+                    }
+                    Button {
+                        store.goBack()
+                    } label: {
+                        Label("Navigate back", systemImage: "chevron.left")
+                    }
+                    .disabled(!(store.activeTab?.canGoBack ?? false))
+                    Button {
+                        store.goForward()
+                    } label: {
+                        Label("Navigate forward", systemImage: "chevron.right")
+                    }
+                    .disabled(!(store.activeTab?.canGoForward ?? false))
+                    Divider()
+                    Button(action: onShowCommands) {
+                        Label("Command palette", systemImage: "command")
+                    }
+                    Button {
+                        store.showingNewNotePrompt = true
+                    } label: {
+                        Label("New note", systemImage: "plus")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 38, height: 38)
+                }
+                .accessibilityLabel("Note options")
 
-            Button(action: onToggleRightSidebar) {
-                Image(systemName: "sidebar.right")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .frame(width: 36, height: 36)
-                    .background(Color(.tertiarySystemFill), in: Circle())
+                Button(action: onToggleRightSidebar) {
+                    Image(systemName: "sidebar.right")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .frame(width: 38, height: 38)
+                }
+                .accessibilityLabel("Toggle right sidebar")
             }
-            .accessibilityLabel("Toggle right sidebar")
+            .padding(.horizontal, 6)
+            .frame(height: 40)
+            .background(Color(.secondarySystemBackground).opacity(0.92), in: Capsule())
+            .overlay(Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 0.75))
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.bar)
-        .overlay(alignment: .bottom) {
-            Divider()
-        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
     }
 }
 
@@ -778,6 +831,7 @@ private struct ReaderBodyPane: View {
     var body: some View {
         if store.isEditing, let editorState = store.editorState {
             NoteEditorView(store: store, state: editorState)
+                .padding(.top, 56)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let note = store.activeNote {
             NoteReaderWebView(
@@ -806,7 +860,7 @@ private struct ReaderBodyPane: View {
                     .foregroundStyle(.secondary)
                 Text("No note open")
                     .font(.title3.weight(.semibold))
-                Text("Open the vault drawer or Quick Switcher to pick or create a Markdown note.")
+                Text("Tap + to create a note, or open the sidebar to browse files.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -830,66 +884,46 @@ private struct BottomMobileNavBar: View {
     @ObservedObject var store: VaultStore
     let onQuickSwitch: () -> Void
     let onShowTabs: () -> Void
-    let onShowCommands: () -> Void
+    let onCreateNote: () -> Void
 
     var body: some View {
         HStack {
-            Button {
-                store.goBack()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .frame(width: 44, height: 36)
-            }
-            .disabled(!(store.activeTab?.canGoBack ?? false))
-            .accessibilityLabel("Navigate back")
-
-            Spacer()
-
-            Button {
-                store.goForward()
-            } label: {
-                Image(systemName: "chevron.right")
-                    .frame(width: 44, height: 36)
-            }
-            .disabled(!(store.activeTab?.canGoForward ?? false))
-            .accessibilityLabel("Navigate forward")
-
-            Spacer()
-
-            Button(action: onQuickSwitch) {
-                Image(systemName: "magnifyingglass")
-                    .frame(width: 44, height: 36)
-            }
-            .accessibilityLabel("Quick Switcher")
-
-            Spacer()
-
-            Button(action: onShowTabs) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 5)
-                        .strokeBorder(Color.primary, lineWidth: 1.5)
-                        .frame(width: 22, height: 22)
-                    Text("\(max(store.tabs.count, 1))")
-                        .font(.caption2.weight(.bold).monospacedDigit())
+            HStack(spacing: 4) {
+                Button(action: onShowTabs) {
+                    Image(systemName: "square.on.square")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .frame(width: 42, height: 38)
                 }
-                .frame(width: 44, height: 36)
+                .accessibilityLabel("Open tabs (\(max(store.tabs.count, 1)))")
+
+                Button(action: onQuickSwitch) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .frame(width: 42, height: 38)
+                }
+                .accessibilityLabel("Quick Switcher")
             }
-            .accessibilityLabel("Open tabs")
+            .padding(.horizontal, 8)
+            .frame(height: 44)
+            .background(Color(.secondarySystemBackground).opacity(0.92), in: Capsule())
+            .overlay(Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 0.75))
 
             Spacer()
 
-            Button(action: onShowCommands) {
-                Image(systemName: "command")
-                    .frame(width: 44, height: 36)
+            Button(action: onCreateNote) {
+                Image(systemName: "plus")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 48, height: 48)
+                    .background(store.resolvedAccentColor, in: Circle())
+                    .shadow(color: store.resolvedAccentColor.opacity(0.32), radius: 8, y: 3)
             }
-            .accessibilityLabel("Command Palette")
+            .accessibilityLabel("New note")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
-        .background(.bar)
-        .overlay(alignment: .top) {
-            Divider()
-        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 10)
     }
 }
 

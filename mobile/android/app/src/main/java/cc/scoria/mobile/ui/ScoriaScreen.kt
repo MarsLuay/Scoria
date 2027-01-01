@@ -49,6 +49,7 @@ import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FilterNone
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.History
@@ -851,151 +852,319 @@ private fun VaultWorkspaceShell(
                     .fillMaxSize()
                     .offset { IntOffset(offsetPx.value.roundToInt(), 0) },
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    Scaffold(
-                        modifier = Modifier.fillMaxSize(),
-                        topBar = {
-                            TopAppBar(
-                                navigationIcon = {
-                                    IconButton(onClick = { toggleLeftSidebar() }) {
-                                        Icon(Icons.Outlined.Menu, contentDescription = "Toggle left sidebar")
-                                    }
-                                },
-                                title = {
-                                    Column {
-                                        Text(
-                                            text = state.activeTab?.title ?: info.name,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        state.activeNote?.let { note ->
-                                            val parent = note.path.substringBeforeLast('/', "")
-                                            val subtitle = if (parent.isEmpty()) info.name else "${info.name} / $parent"
-                                            Text(
-                                                text = subtitle,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                },
-                                actions = {
-                                    if (state.isEditing && state.editorState?.dirty == true) {
-                                        IconButton(onClick = onSaveEdit) {
-                                            Icon(
-                                                Icons.Outlined.CheckCircle,
-                                                contentDescription = "Save note",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                            )
-                                        }
-                                    }
-                                    IconButton(
-                                        onClick = onToggleEditMode,
-                                        enabled = state.activeNote != null,
-                                    ) {
-                                        Icon(
-                                            imageVector = if (state.isEditing) Icons.Outlined.MenuBook else Icons.Outlined.Edit,
-                                            contentDescription = if (state.isEditing) "Switch to reading view" else "Edit note",
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { toggleRightSidebar() },
-                                    ) {
-                                        Icon(Icons.Outlined.FormatListBulleted, contentDescription = "Toggle right sidebar")
-                                    }
-                                },
-                            )
-                        },
-                        bottomBar = {
-                            BottomNavigationStrip(
-                                canGoBack = state.activeTab?.canGoBack == true,
-                                canGoForward = state.activeTab?.canGoForward == true,
-                                tabCount = maxOf(state.tabs.size, 1),
-                                onGoBack = onGoBack,
-                                onGoForward = onGoForward,
-                                onQuickSwitch = onOpenQuickSwitcher,
-                                onOpenTabs = { showTabsSheet = true },
-                                onOpenCommandPalette = onOpenCommandPalette,
-                            )
-                        },
-                    ) { innerPadding ->
-                        Column(
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .windowInsetsPadding(WindowInsets.safeDrawing),
+                ) {
+                    val activeNote = state.activeNote
+                    val editorState = state.editorState
+                    if (state.isEditing && editorState != null) {
+                        NoteEditorPane(
+                            state = editorState,
+                            fontSizeSp = state.settings?.baseFontSize ?: 15,
+                            selStartUtf16 = state.editorSelectionStartUtf16,
+                            selEndUtf16 = state.editorSelectionEndUtf16,
+                            programmaticVersion = state.editorProgrammaticVersion,
+                            onTextOrSelectionChange = onSyncEditorInput,
+                            onAction = onRunEditorAction,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(innerPadding),
+                                .padding(top = 56.dp),
+                        )
+                    } else if (activeNote != null) {
+                        NoteReaderWebView(
+                            note = activeNote,
+                            info = info,
+                            settings = state.settings,
+                            themeCss = state.themeCss,
+                            vaultRootPath = state.activeRootPath,
+                            pendingHeading = state.pendingHeadingScroll,
+                            onOpenInternalLink = onOpenInternalLink,
+                            onSelectTag = { tag ->
+                                onSelectDrawerTab(DrawerTab.SEARCH)
+                                onVaultSearchQueryChange("tag:$tag")
+                                openLeftSidebar()
+                            },
+                            onConsumedPendingHeading = onConsumedPendingHeading,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
                         ) {
-                            if (state.isLoading) {
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Icon(
+                                imageVector = Icons.Outlined.Description,
+                                contentDescription = null,
+                                modifier = Modifier.size(48.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text("No note open", style = MaterialTheme.typography.titleMedium)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Tap + to create a note, or open the sidebar to browse files.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(onClick = { openLeftSidebar() }) {
+                                    Text("Files")
+                                }
+                                Button(onClick = onOpenQuickSwitcher) {
+                                    Text("Quick Switcher")
+                                }
                             }
+                        }
+                    }
 
-                            state.errorMessage?.let { error ->
-                                ErrorCallout(
-                                    message = error,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                )
-                            }
+                    var noteMenuExpanded by remember { mutableStateOf(false) }
 
-                            val activeNote = state.activeNote
-                            val editorState = state.editorState
-                            if (state.isEditing && editorState != null) {
-                                NoteEditorPane(
-                                    state = editorState,
-                                    fontSizeSp = state.settings?.baseFontSize ?: 15,
-                                    selStartUtf16 = state.editorSelectionStartUtf16,
-                                    selEndUtf16 = state.editorSelectionEndUtf16,
-                                    programmaticVersion = state.editorProgrammaticVersion,
-                                    onTextOrSelectionChange = onSyncEditorInput,
-                                    onAction = onRunEditorAction,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else if (activeNote != null) {
-                                NoteReaderWebView(
-                                    note = activeNote,
-                                    info = info,
-                                    settings = state.settings,
-                                    themeCss = state.themeCss,
-                                    vaultRootPath = state.activeRootPath,
-                                    pendingHeading = state.pendingHeadingScroll,
-                                    onOpenInternalLink = onOpenInternalLink,
-                                    onSelectTag = { tag ->
-                                        onSelectDrawerTab(DrawerTab.SEARCH)
-                                        onVaultSearchQueryChange("tag:$tag")
-                                        openLeftSidebar()
-                                    },
-                                    onConsumedPendingHeading = onConsumedPendingHeading,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                ) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .clickable { toggleLeftSidebar() },
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Description,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(48.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        imageVector = Icons.Outlined.Menu,
+                                        contentDescription = "Toggle left sidebar",
+                                        modifier = Modifier.size(20.dp),
                                     )
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Text("No note open", style = MaterialTheme.typography.titleMedium)
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = "Open the left sidebar or Quick Switcher to pick or create a note.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Spacer(modifier = Modifier.height(16.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        OutlinedButton(onClick = { openLeftSidebar() }) {
-                                            Text("Files")
-                                        }
-                                        Button(onClick = onOpenQuickSwitcher) {
-                                            Text("Quick Switcher")
+                                }
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (state.isLoading) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                }
+
+                                if (state.isEditing) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 4.dp),
+                                        ) {
+                                            if (state.editorState?.dirty == true) {
+                                                IconButton(
+                                                    onClick = onSaveEdit,
+                                                    modifier = Modifier.size(36.dp),
+                                                ) {
+                                                    Icon(
+                                                        Icons.Outlined.Check,
+                                                        contentDescription = "Save note",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = onToggleEditMode,
+                                                modifier = Modifier.size(36.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Outlined.MenuBook,
+                                                    contentDescription = "Switch to reading view",
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
                                         }
                                     }
+                                }
+
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 4.dp),
+                                    ) {
+                                        Box {
+                                            IconButton(
+                                                onClick = { noteMenuExpanded = true },
+                                                modifier = Modifier.size(38.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Outlined.MoreHoriz,
+                                                    contentDescription = "Note options",
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                            DropdownMenu(
+                                                expanded = noteMenuExpanded,
+                                                onDismissRequest = { noteMenuExpanded = false },
+                                            ) {
+                                                if (state.activeNote != null) {
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(if (state.isEditing) "Switch to reading view" else "Edit note")
+                                                        },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                if (state.isEditing) Icons.Outlined.MenuBook else Icons.Outlined.Edit,
+                                                                null,
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            noteMenuExpanded = false
+                                                            onToggleEditMode()
+                                                        },
+                                                    )
+                                                }
+                                                if (state.isEditing && state.editorState?.dirty == true) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("Save note") },
+                                                        leadingIcon = { Icon(Icons.Outlined.CheckCircle, null) },
+                                                        onClick = {
+                                                            noteMenuExpanded = false
+                                                            onSaveEdit()
+                                                        },
+                                                    )
+                                                }
+                                                DropdownMenuItem(
+                                                    text = { Text("Navigate back") },
+                                                    leadingIcon = { Icon(Icons.Outlined.ChevronLeft, null) },
+                                                    enabled = state.activeTab?.canGoBack == true,
+                                                    onClick = {
+                                                        noteMenuExpanded = false
+                                                        onGoBack()
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Navigate forward") },
+                                                    leadingIcon = { Icon(Icons.Outlined.ChevronRight, null) },
+                                                    enabled = state.activeTab?.canGoForward == true,
+                                                    onClick = {
+                                                        noteMenuExpanded = false
+                                                        onGoForward()
+                                                    },
+                                                )
+                                                HorizontalDivider()
+                                                DropdownMenuItem(
+                                                    text = { Text("Command palette") },
+                                                    leadingIcon = { Icon(Icons.Outlined.KeyboardCommandKey, null) },
+                                                    onClick = {
+                                                        noteMenuExpanded = false
+                                                        onOpenCommandPalette()
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("New note") },
+                                                    leadingIcon = { Icon(Icons.Outlined.Add, null) },
+                                                    onClick = {
+                                                        noteMenuExpanded = false
+                                                        onShowNewNoteDialog(true)
+                                                    },
+                                                )
+                                            }
+                                        }
+
+                                        IconButton(
+                                            onClick = { toggleRightSidebar() },
+                                            modifier = Modifier.size(38.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.FormatListBulleted,
+                                                contentDescription = "Toggle right sidebar",
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        state.errorMessage?.let { error ->
+                            Spacer(modifier = Modifier.height(8.dp))
+                            ErrorCallout(message = error)
+                        }
+                    }
+
+                    if (!state.isEditing) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                ) {
+                                    IconButton(
+                                        onClick = { showTabsSheet = true },
+                                        modifier = Modifier.size(40.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.FilterNone,
+                                            contentDescription = "Open tabs (${maxOf(state.tabs.size, 1)})",
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = onOpenQuickSwitcher,
+                                        modifier = Modifier.size(40.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Search,
+                                            contentDescription = "Quick Switcher",
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                shadowElevation = 6.dp,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onShowNewNoteDialog(true) },
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = "New note",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(24.dp),
+                                    )
                                 }
                             }
                         }

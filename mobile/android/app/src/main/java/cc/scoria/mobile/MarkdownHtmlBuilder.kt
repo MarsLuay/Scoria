@@ -84,7 +84,7 @@ object MarkdownHtmlBuilder {
           main.note-reader {
             $maxWidthRule
             margin: 0 auto;
-            padding: 14px 18px 80px 18px;
+            padding: 64px 20px 96px 20px;
           }
           .inline-title {
             font-size: 1.75em;
