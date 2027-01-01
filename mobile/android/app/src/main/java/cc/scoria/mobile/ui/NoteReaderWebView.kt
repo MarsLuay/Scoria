@@ -3,7 +3,7 @@ package cc.scoria.mobile.ui
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
-import android.webkit.URLConnection
+import java.net.URLConnection
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
