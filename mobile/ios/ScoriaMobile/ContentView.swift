@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ContentView: View {
     @ObservedObject var store: VaultStore
@@ -324,11 +325,6 @@ private struct LocationChoiceCard: View {
     }
 }
 
-private enum SidebarDragAxis {
-    case horizontal
-    case vertical
-}
-
 private struct VaultWorkspaceShell: View {
     @ObservedObject var store: VaultStore
     let info: VaultInfo
@@ -337,7 +333,20 @@ private struct VaultWorkspaceShell: View {
 
     @State private var expandedFolders: Set<String> = []
     @State private var dragTranslation: CGFloat = 0
-    @State private var dragAxis: SidebarDragAxis? = nil
+    @State private var isDraggingSidebar = false
+
+    private var canSwipeSidebars: Bool {
+        !showingTabsSheet
+            && !store.showingQuickSwitcher
+            && !store.showingCommandPalette
+            && !store.showingSettings
+            && !store.showingNewNotePrompt
+            && store.selectedFile == nil
+    }
+
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -345,8 +354,7 @@ private struct VaultWorkspaceShell: View {
             let baseOffset: CGFloat = store.isDrawerOpen ? drawerWidth : (store.isRightDrawerOpen ? -drawerWidth : 0)
             let minOffset: CGFloat = (store.activeNote != nil || store.isRightDrawerOpen) ? -drawerWidth : 0
             let maxOffset: CGFloat = drawerWidth
-            let activeDrag = (dragAxis == .horizontal) ? dragTranslation : 0
-            let offsetX = min(maxOffset, max(minOffset, baseOffset + activeDrag))
+            let offsetX = min(maxOffset, max(minOffset, baseOffset + (isDraggingSidebar ? dragTranslation : 0)))
             let progress = min(1, abs(offsetX) / drawerWidth)
             let springAnim = Animation.spring(response: 0.28, dampingFraction: 0.88)
 
@@ -456,35 +464,16 @@ private struct VaultWorkspaceShell: View {
                     }
                 }
             }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 16, coordinateSpace: .local)
-                    .onChanged { value in
-                        if dragAxis == nil {
-                            let dx = abs(value.translation.width)
-                            let dy = abs(value.translation.height)
-                            if dx > 16 && dx > dy * 1.25 {
-                                dragAxis = .horizontal
-                            } else if dy > 16 && dy >= dx {
-                                dragAxis = .vertical
-                            }
-                        }
-                        if dragAxis == .horizontal {
-                            dragTranslation = value.translation.width
-                        }
-                    }
-                    .onEnded { value in
-                        defer {
-                            dragAxis = nil
-                        }
-                        guard dragAxis == .horizontal else {
-                            dragTranslation = 0
-                            return
-                        }
-                        let currentOffset = min(maxOffset, max(minOffset, baseOffset + value.translation.width))
-                        let projected = min(
-                            maxOffset,
-                            max(minOffset, baseOffset + value.predictedEndTranslation.width * 0.55 + value.translation.width * 0.45)
-                        )
+            .background(
+                SidebarPanBridge(
+                    isEnabled: canSwipeSidebars,
+                    onChanged: { dx in
+                        isDraggingSidebar = true
+                        dragTranslation = dx
+                    },
+                    onEnded: { dx, vx in
+                        let currentOffset = min(maxOffset, max(minOffset, baseOffset + dx))
+                        let projected = min(maxOffset, max(minOffset, currentOffset + vx * 0.18))
                         withAnimation(springAnim) {
                             if store.isDrawerOpen {
                                 let shouldClose = currentOffset < drawerWidth * 0.68 || projected < drawerWidth * 0.55
@@ -497,13 +486,184 @@ private struct VaultWorkspaceShell: View {
                             } else if currentOffset > drawerWidth * 0.32 || projected > drawerWidth * 0.45 {
                                 store.isRightDrawerOpen = false
                                 store.isDrawerOpen = true
+                                dismissKeyboard()
                             } else if (currentOffset < -drawerWidth * 0.32 || projected < -drawerWidth * 0.45), store.activeNote != nil {
                                 store.openRightSideView(store.inspectorPanel)
+                                dismissKeyboard()
                             }
+                            isDraggingSidebar = false
                             dragTranslation = 0
                         }
                     }
+                )
             )
+        }
+    }
+}
+
+/// Installs a UIKit 1-finger `UIPanGestureRecognizer` on the hosting view controller's
+/// root view so horizontal swipes work smoothly over `WKWebView` and `UITextView`.
+private struct SidebarPanBridge: UIViewRepresentable {
+    let isEnabled: Bool
+    let onChanged: (CGFloat) -> Void
+    let onEnded: (CGFloat, CGFloat) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(isEnabled: isEnabled, onChanged: onChanged, onEnded: onEnded)
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView(frame: .zero)
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        DispatchQueue.main.async {
+            context.coordinator.attachIfNeeded(from: view)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.isEnabled = isEnabled
+        context.coordinator.onChanged = onChanged
+        context.coordinator.onEnded = onEnded
+        DispatchQueue.main.async {
+            context.coordinator.attachIfNeeded(from: uiView)
+        }
+    }
+
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var isEnabled: Bool
+        var onChanged: (CGFloat) -> Void
+        var onEnded: (CGFloat, CGFloat) -> Void
+
+        private weak var attachedView: UIView?
+        private var panRecognizer: UIPanGestureRecognizer?
+
+        init(
+            isEnabled: Bool,
+            onChanged: @escaping (CGFloat) -> Void,
+            onEnded: @escaping (CGFloat, CGFloat) -> Void
+        ) {
+            self.isEnabled = isEnabled
+            self.onChanged = onChanged
+            self.onEnded = onEnded
+        }
+
+        func attachIfNeeded(from anchorView: UIView) {
+            guard anchorView.window != nil else { return }
+            var root: UIView = anchorView
+            while let parent = root.superview, !(parent is UIWindow) {
+                root = parent
+            }
+            if attachedView === root, panRecognizer != nil {
+                return
+            }
+            detach()
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            pan.minimumNumberOfTouches = 1
+            pan.maximumNumberOfTouches = 1
+            pan.cancelsTouchesInView = true
+            pan.delegate = self
+            root.addGestureRecognizer(pan)
+            attachedView = root
+            panRecognizer = pan
+        }
+
+        func detach() {
+            if let attachedView, let panRecognizer {
+                attachedView.removeGestureRecognizer(panRecognizer)
+            }
+            attachedView = nil
+            panRecognizer = nil
+        }
+
+        @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+            guard let host = pan.view else { return }
+            let dx = pan.translation(in: host).x
+            switch pan.state {
+            case .began, .changed:
+                onChanged(dx)
+            case .ended, .cancelled, .failed:
+                let vx = pan.velocity(in: host).x
+                onEnded(dx, vx)
+            default:
+                break
+            }
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard isEnabled,
+                  let pan = gestureRecognizer as? UIPanGestureRecognizer,
+                  let host = pan.view,
+                  pan.numberOfTouches == 1 else {
+                return false
+            }
+            let velocity = pan.velocity(in: host)
+            guard abs(velocity.x) > abs(velocity.y) * 1.25, abs(velocity.x) > 15 else {
+                return false
+            }
+            return !shouldYieldToHorizontalScrollView(at: pan.location(in: host), velocity: velocity, in: host)
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            guard isEnabled,
+                  let host = gestureRecognizer.view,
+                  let otherView = otherGestureRecognizer.view,
+                  otherView.isDescendant(of: host),
+                  otherView is UIScrollView,
+                  otherGestureRecognizer is UIPanGestureRecognizer else {
+                return false
+            }
+            if let scrollView = otherView as? UIScrollView,
+               !(scrollView is UITextView),
+               scrollView.isScrollEnabled,
+               scrollView.contentSize.width > scrollView.bounds.width + 8 {
+                let isWKScrollView = NSStringFromClass(type(of: scrollView)).contains("WKScrollView")
+                if !isWKScrollView {
+                    return false
+                }
+            }
+            return true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            false
+        }
+
+        private func shouldYieldToHorizontalScrollView(
+            at point: CGPoint,
+            velocity: CGPoint,
+            in root: UIView
+        ) -> Bool {
+            var current = root.hitTest(point, with: nil)
+            while let view = current, view !== root {
+                if let sv = view as? UIScrollView,
+                   !(sv is UITextView),
+                   sv.isScrollEnabled,
+                   sv.contentSize.width > sv.bounds.width + 8 {
+                    let isWKScrollView = NSStringFromClass(type(of: sv)).contains("WKScrollView")
+                    if !isWKScrollView {
+                        return true
+                    }
+                    let maxOffsetX = sv.contentSize.width - sv.bounds.width
+                    if (velocity.x > 0 && sv.contentOffset.x > 1)
+                        || (velocity.x < 0 && sv.contentOffset.x < maxOffsetX - 1) {
+                        return true
+                    }
+                }
+                current = view.superview
+            }
+            return false
         }
     }
 }
