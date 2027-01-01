@@ -287,8 +287,19 @@ struct SettingsSheetView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 10)
-                    .padding(.bottom, 10)
-                    .background(.ultraThinMaterial)
+                    .padding(.bottom, 14)
+                    .background(
+                        LinearGradient(
+                            stops: [
+                                .init(color: Color(.systemBackground), location: 0.0),
+                                .init(color: Color(.systemBackground).opacity(0.92), location: 0.72),
+                                .init(color: Color(.systemBackground).opacity(0.0), location: 1.0),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .ignoresSafeArea(edges: .top)
+                    )
 
                     Spacer()
                 }
@@ -314,8 +325,9 @@ struct SettingsSheetView: View {
                 }
                 .padding(.horizontal, 14)
                 .frame(height: 46)
-                .background(.ultraThinMaterial, in: Capsule())
+                .background(Color(.secondarySystemBackground).opacity(0.96), in: Capsule())
                 .overlay(Capsule().stroke(Color.primary.opacity(0.14), lineWidth: 0.75))
+                .shadow(color: Color.black.opacity(0.22), radius: 12, y: 4)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
             }

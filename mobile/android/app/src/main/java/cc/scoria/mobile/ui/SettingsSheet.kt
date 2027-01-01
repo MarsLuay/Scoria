@@ -68,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -225,8 +226,14 @@ fun SettingsBottomSheet(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.90f))
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to MaterialTheme.colorScheme.background,
+                                0.72f to MaterialTheme.colorScheme.background.copy(alpha = 0.92f),
+                                1.0f to Color.Transparent,
+                            ),
+                        )
+                        .padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 14.dp),
                 ) {
                     Text(
                         text = "Settings",
