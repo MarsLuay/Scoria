@@ -59,7 +59,7 @@ enum MarkdownDocumentHTML {
         <html>
         <head>
         <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
         <style>
           \(themeBlock)
           * { box-sizing: border-box; }
@@ -76,7 +76,7 @@ enum MarkdownDocumentHTML {
           main.note-reader {
             \(maxWidthRule)
             margin: 0 auto;
-            padding: 64px 20px 96px 20px;
+            padding: calc(env(safe-area-inset-top, 0px) + 60px) 20px calc(env(safe-area-inset-bottom, 0px) + 92px) 20px;
           }
           .inline-title {
             font-size: 1.75em;
@@ -380,14 +380,14 @@ enum MarkdownDocumentHTML {
           --callout-bg: color-mix(in srgb, var(--accent) 9%, transparent);
         """
         let darkVars = """
-          --bg: #1a1918;
+          --bg: transparent;
           --fg: #ece9e6;
           --muted: #9e9a95;
-          --surface: #252321;
+          --surface: #1c1c1e;
           --border: rgba(255, 255, 255, 0.12);
           --accent: #ff6f21;
           --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
-          --code-bg: #262422;
+          --code-bg: #1c1c1e;
           --callout-bg: color-mix(in srgb, var(--accent) 12%, transparent);
         """
 

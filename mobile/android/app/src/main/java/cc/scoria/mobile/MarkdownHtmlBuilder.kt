@@ -342,14 +342,14 @@ object MarkdownHtmlBuilder {
           --callout-bg: rgba(255, 87, 33, 0.09);
         """.trimIndent()
         val darkVars = """
-          --bg: #1a1918;
+          --bg: transparent;
           --fg: #ece9e6;
           --muted: #9e9a95;
-          --surface: #252321;
+          --surface: #1c1c1e;
           --border: rgba(255, 255, 255, 0.12);
           --accent: #ff6f21;
           --accent-soft: rgba(255, 111, 33, 0.18);
-          --code-bg: #262422;
+          --code-bg: #1c1c1e;
           --callout-bg: rgba(255, 111, 33, 0.12);
         """.trimIndent()
 

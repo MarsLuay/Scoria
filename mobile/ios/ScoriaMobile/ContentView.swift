@@ -423,6 +423,7 @@ private struct VaultWorkspaceShell: View {
                             }
                         }
                     )
+                    .ignoresSafeArea(.container, edges: store.isEditing ? [] : .all)
 
                     VStack(spacing: 0) {
                         TopReaderHeader(
@@ -852,6 +853,7 @@ private struct ReaderBodyPane: View {
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea()
         } else {
             VStack(spacing: 16) {
                 Spacer()

@@ -48,6 +48,7 @@ fun NoteReaderWebView(
         modifier = modifier,
         factory = { context ->
             WebView(context).apply {
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 this.settings.javaScriptEnabled = true
                 this.settings.domStorageEnabled = false
                 this.settings.allowFileAccess = false

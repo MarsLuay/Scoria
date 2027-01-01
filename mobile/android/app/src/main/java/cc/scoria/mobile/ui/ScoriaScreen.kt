@@ -855,8 +855,7 @@ private fun VaultWorkspaceShell(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                        .windowInsetsPadding(WindowInsets.safeDrawing),
+                        .background(MaterialTheme.colorScheme.background),
                 ) {
                     val activeNote = state.activeNote
                     val editorState = state.editorState
@@ -871,6 +870,7 @@ private fun VaultWorkspaceShell(
                             onAction = onRunEditorAction,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.safeDrawing)
                                 .padding(top = 56.dp),
                         )
                     } else if (activeNote != null) {
@@ -928,6 +928,7 @@ private fun VaultWorkspaceShell(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.safeDrawing)
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
                         Row(
@@ -1113,6 +1114,7 @@ private fun VaultWorkspaceShell(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.safeDrawing)
                                 .padding(horizontal = 20.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
