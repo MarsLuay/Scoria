@@ -34,15 +34,15 @@ Incremental mobile support (tracked in [issue #60](https://github.com/RAGTUX-COM
 
 ## Building for Android (Android NDK + `cargo-ndk`)
 
-1. Install targets and `cargo-ndk`:
+1. Build shared libraries (`.so`) into `mobile/android/app/src/main/jniLibs/`:
    ```bash
-   rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-   cargo install cargo-ndk
+   ./mobile/android/scripts/build-rust-jni.sh
    ```
-2. Build shared libraries (`.so`) into a JNI libs directory:
+   (Requires Android NDK, `cargo-ndk` via `cargo install cargo-ndk`, and Android Rust targets `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`.)
+2. Open [`mobile/android/`](../mobile/android) in Android Studio, or run unit tests and build the debug APK with Gradle:
    ```bash
-   cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o target/android-jniLibs \
-     build --release -p scoria-mobile
+   cd mobile/android
+   gradle testDebugUnitTest assembleDebug
    ```
 
 ## Incremental PR Roadmap
