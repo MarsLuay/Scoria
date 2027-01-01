@@ -973,36 +973,6 @@ private struct TopReaderHeader: View {
                     .padding(.trailing, 4)
             }
 
-            if store.isEditing {
-                HStack(spacing: 4) {
-                    if store.editorState?.dirty == true {
-                        Button {
-                            store.saveCurrentEdit()
-                        } label: {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(store.resolvedAccentColor)
-                                .frame(width: 34, height: 34)
-                        }
-                        .accessibilityLabel("Save note")
-                    }
-
-                    Button {
-                        store.toggleEditMode()
-                    } label: {
-                        Image(systemName: "book.pages")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(.primary)
-                            .frame(width: 34, height: 34)
-                    }
-                    .accessibilityLabel("Switch to reading view")
-                }
-                .padding(.horizontal, 6)
-                .frame(height: 40)
-                .background(Color(.secondarySystemBackground).opacity(0.92), in: Capsule())
-                .overlay(Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 0.75))
-            }
-
             HStack(spacing: 2) {
                 Menu {
                     if store.activeNote != nil {
@@ -1078,7 +1048,6 @@ private struct ReaderBodyPane: View {
     var body: some View {
         if store.isEditing, let editorState = store.editorState {
             NoteEditorView(store: store, state: editorState)
-                .padding(.top, 56)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let note = store.activeNote {
             NoteReaderWebView(

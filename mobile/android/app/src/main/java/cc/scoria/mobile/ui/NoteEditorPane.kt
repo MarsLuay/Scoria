@@ -1,5 +1,6 @@
 package cc.scoria.mobile.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,12 +17,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AlternateEmail
+import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material.icons.outlined.FormatBold
@@ -34,17 +37,17 @@ import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.FormatStrikethrough
 import androidx.compose.material.icons.outlined.Highlight
 import androidx.compose.material.icons.outlined.HorizontalRule
+import androidx.compose.material.icons.outlined.KeyboardCommandKey
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Redo
 import androidx.compose.material.icons.outlined.Title
 import androidx.compose.material.icons.outlined.Undo
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,23 +76,17 @@ private data class ToolbarAction(
     val icon: ImageVector,
 )
 
-private val ObsidianMobileToolbarActions = listOf(
-    ToolbarAction("checklist", "Checklist", Icons.Outlined.Checklist),
-    ToolbarAction("bullet", "Bullet list", Icons.Outlined.FormatListBulleted),
-    ToolbarAction("ordered", "Numbered list", Icons.Outlined.FormatListNumbered),
+private val ObsidianFormatStripActions = listOf(
     ToolbarAction("bold", "Bold", Icons.Outlined.FormatBold),
     ToolbarAction("italic", "Italic", Icons.Outlined.FormatItalic),
     ToolbarAction("strikethrough", "Strikethrough", Icons.Outlined.FormatStrikethrough),
     ToolbarAction("highlight", "Highlight", Icons.Outlined.Highlight),
     ToolbarAction("code", "Inline code", Icons.Outlined.Code),
-    ToolbarAction("wikilink", "Wikilink", Icons.Outlined.Link),
-    ToolbarAction("link", "Markdown link", Icons.Outlined.AlternateEmail),
     ToolbarAction("heading_1", "Heading 1", Icons.Outlined.Title),
     ToolbarAction("blockquote", "Quote", Icons.Outlined.FormatQuote),
     ToolbarAction("code_block", "Code block", Icons.Outlined.DataObject),
     ToolbarAction("hr", "Divider", Icons.Outlined.HorizontalRule),
-    ToolbarAction("outdent", "Outdent", Icons.Outlined.FormatIndentDecrease),
-    ToolbarAction("indent", "Indent", Icons.Outlined.FormatIndentIncrease),
+    ToolbarAction("link", "Markdown link", Icons.Outlined.AlternateEmail),
 )
 
 @Composable
@@ -102,10 +99,13 @@ fun NoteEditorPane(
     focusVersion: Int,
     onTextOrSelectionChange: (String, Int, Int) -> Unit,
     onAction: (String) -> Unit,
+    onOpenCommandPalette: () -> Unit = {},
+    onDismissEditor: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    var showFormatStrip by remember { mutableStateOf(false) }
     var fieldValue by remember(state.path) {
         val len = state.text.length
         val s = selStartUtf16.coerceIn(0, len)
@@ -125,43 +125,12 @@ fun NoteEditorPane(
         keyboardController?.show()
     }
 
-    Column(modifier = modifier.imePadding()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-        ) {
-            Text(
-                text = "${state.words} words · ${state.chars} chars",
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            if (state.crlf) {
-                FormatBadge("CRLF")
-            }
-            if (state.bom) {
-                FormatBadge("BOM")
-            }
-            Text(
-                text = if (state.dirty) "Unsaved" else "Saved",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (state.dirty) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (state.dirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        HorizontalDivider()
-
+    Box(modifier = modifier.imePadding()) {
         Box(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp)),
+                .padding(PaddingValues(start = 20.dp, top = 64.dp, end = 20.dp, bottom = 96.dp)),
         ) {
             BasicTextField(
                 value = fieldValue,
@@ -174,9 +143,9 @@ fun NoteEditorPane(
                     )
                 },
                 textStyle = TextStyle(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = FontFamily.SansSerif,
                     fontSize = fontSizeSp.coerceIn(12, 28).sp,
-                    lineHeight = (fontSizeSp.coerceIn(12, 28) + 7).sp,
+                    lineHeight = (fontSizeSp.coerceIn(12, 28) + 9).sp,
                     color = MaterialTheme.colorScheme.onSurface,
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -186,47 +155,106 @@ fun NoteEditorPane(
             )
         }
 
-        HorizontalDivider()
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            if (showFormatStrip) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 6.dp),
+                    ) {
+                        ObsidianFormatStripActions.forEach { item ->
+                            IconButton(
+                                onClick = { onAction(item.id) },
+                                modifier = Modifier.size(38.dp),
+                            ) {
+                                Icon(item.icon, contentDescription = item.label, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
 
-        Surface(tonalElevation = 2.dp) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                IconButton(onClick = { onAction("undo") }, enabled = state.canUndo) {
-                    Icon(Icons.Outlined.Undo, contentDescription = "Undo")
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 6.dp),
+                    ) {
+                        IconButton(onClick = { onAction("embed") }, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.Outlined.AttachFile, contentDescription = "Insert embed", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = onOpenCommandPalette, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.Outlined.KeyboardCommandKey, contentDescription = "Command palette", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { onAction("wikilink") }, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.Outlined.Link, contentDescription = "Insert wikilink", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { onAction("undo") }, enabled = state.canUndo, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.Outlined.Undo, contentDescription = "Undo", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { onAction("redo") }, enabled = state.canRedo, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.Outlined.Redo, contentDescription = "Redo", modifier = Modifier.size(18.dp))
+                        }
+                        TextButton(onClick = { showFormatStrip = !showFormatStrip }) {
+                            Text("Aa", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
+                        }
+                        IconButton(onClick = { onAction("checklist") }, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.Outlined.Checklist, contentDescription = "Checklist", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { onAction("bullet") }, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.Outlined.FormatListBulleted, contentDescription = "Bullet list", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { onAction("ordered") }, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.Outlined.FormatListNumbered, contentDescription = "Numbered list", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { onAction("outdent") }, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.Outlined.FormatIndentDecrease, contentDescription = "Outdent", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { onAction("indent") }, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.Outlined.FormatIndentIncrease, contentDescription = "Indent", modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
-                IconButton(onClick = { onAction("redo") }, enabled = state.canRedo) {
-                    Icon(Icons.Outlined.Redo, contentDescription = "Redo")
-                }
-                VerticalDivider(
-                    modifier = Modifier
-                        .height(22.dp)
-                        .padding(horizontal = 4.dp),
-                )
-                ObsidianMobileToolbarActions.forEach { item ->
-                    IconButton(onClick = { onAction(item.id) }) {
-                        Icon(item.icon, contentDescription = item.label)
+
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                ) {
+                    IconButton(
+                        onClick = {
+                            keyboardController?.hide()
+                            onDismissEditor()
+                        },
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Done editing", modifier = Modifier.size(18.dp))
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun FormatBadge(label: String) {
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-        )
     }
 }

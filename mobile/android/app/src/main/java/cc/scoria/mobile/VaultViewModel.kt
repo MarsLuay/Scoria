@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -172,6 +174,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private var activeTreeUri: Uri? = null
     private var activeLocalPath: String? = null
     private var latestSyncToken: Long = 0L
+    private var autoSaveJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         VaultUiState(
@@ -1172,6 +1175,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun syncEditorInput(text: String, selStartUtf16: Int, selEndUtf16: Int) {
         val token = ++latestSyncToken
+        autoSaveJob?.cancel()
         _uiState.update {
             it.copy(
                 editorSelectionStartUtf16 = selStartUtf16,
@@ -1190,9 +1194,41 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             result.onSuccess { synced ->
                 if (latestSyncToken == token) {
                     _uiState.update { it.copy(editorState = synced) }
+                    if (synced.dirty) {
+                        scheduleAutoSave()
+                    }
                 }
             }.onFailure { err ->
                 _uiState.update { it.copy(errorMessage = err.message ?: "Unable to sync editor.") }
+            }
+        }
+    }
+
+    private fun scheduleAutoSave() {
+        autoSaveJob?.cancel()
+        autoSaveJob = viewModelScope.launch {
+            delay(600L)
+            if (!_uiState.value.isEditing || _uiState.value.editorState?.dirty != true) return@launch
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        val session = activeSession ?: error("No vault is currently open.")
+                        val saved = session.saveEditor()
+                        val props = runCatching { session.listAllProperties() }.getOrDefault(emptyList())
+                        val tags = runCatching { session.listTags() }.getOrDefault(emptyList())
+                        Triple(saved, props, tags)
+                    }
+                }
+            }
+            result.onSuccess { (savedNote, props, tags) ->
+                _uiState.update { state ->
+                    state.copy(
+                        activeNote = savedNote,
+                        vaultProperties = props,
+                        vaultTags = tags,
+                        editorState = state.editorState?.copy(dirty = false),
+                    )
+                }
             }
         }
     }

@@ -1002,10 +1002,11 @@ private fun VaultWorkspaceShell(
                             focusVersion = state.editorFocusVersion,
                             onTextOrSelectionChange = onSyncEditorInput,
                             onAction = onRunEditorAction,
+                            onOpenCommandPalette = onOpenCommandPalette,
+                            onDismissEditor = onToggleEditMode,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .windowInsetsPadding(WindowInsets.safeDrawing)
-                                .padding(top = 56.dp),
+                                .windowInsetsPadding(WindowInsets.safeDrawing),
                         )
                     } else if (activeNote != null) {
                         val safePadding = WindowInsets.safeDrawing.asPaddingValues()
@@ -1100,43 +1101,6 @@ private fun VaultWorkspaceShell(
                             ) {
                                 if (state.isLoading) {
                                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                }
-
-                                if (state.isEditing) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(horizontal = 4.dp),
-                                        ) {
-                                            if (state.editorState?.dirty == true) {
-                                                IconButton(
-                                                    onClick = onSaveEdit,
-                                                    modifier = Modifier.size(36.dp),
-                                                ) {
-                                                    Icon(
-                                                        Icons.Outlined.Check,
-                                                        contentDescription = "Save note",
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(18.dp),
-                                                    )
-                                                }
-                                            }
-                                            IconButton(
-                                                onClick = onToggleEditMode,
-                                                modifier = Modifier.size(36.dp),
-                                            ) {
-                                                Icon(
-                                                    Icons.Outlined.MenuBook,
-                                                    contentDescription = "Switch to reading view",
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                            }
-                                        }
-                                    }
                                 }
 
                                 Surface(

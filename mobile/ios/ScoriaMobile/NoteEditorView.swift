@@ -32,46 +32,13 @@ struct NoteEditorView: View {
     @ObservedObject var store: VaultStore
     let state: EditorState
 
+    @State private var showingFormatStrip = false
+
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Text("\(state.words) words · \(state.chars) chars")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if state.crlf {
-                    Text("CRLF")
-                        .font(.caption2.monospaced())
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color(.tertiarySystemFill), in: Capsule())
-                }
-                if state.bom {
-                    Text("BOM")
-                        .font(.caption2.monospaced())
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color(.tertiarySystemFill), in: Capsule())
-                }
-                if state.dirty {
-                    Text("Unsaved")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(Color.accentColor)
-                } else {
-                    Text("Saved")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
-            .background(Color(.secondarySystemBackground))
-
-            Divider()
-
+        ZStack(alignment: .bottom) {
             MarkdownTextView(
                 text: state.text,
-                fontSize: CGFloat(store.settings?.baseFontSize ?? 15),
+                fontSize: CGFloat(store.settings?.baseFontSize ?? 16),
                 accentColor: UIColor(store.resolvedAccentColor),
                 selStartUTF16: store.editorSelectionStartUTF16,
                 selEndUTF16: store.editorSelectionEndUTF16,
@@ -83,48 +50,141 @@ struct NoteEditorView: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            Divider()
-
-            EditorFormattingToolbar(
-                canUndo: state.canUndo,
-                canRedo: state.canRedo,
-                onAction: { actionID in
-                    store.runEditorAction(actionID)
+            VStack(alignment: .leading, spacing: 8) {
+                if showingFormatStrip {
+                    EditorFormatPopupBar { actionID in
+                        store.runEditorAction(actionID)
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
-            )
+
+                EditorFloatingToolbar(
+                    canUndo: state.canUndo,
+                    canRedo: state.canRedo,
+                    isFormatStripOpen: showingFormatStrip,
+                    onAction: { actionID in
+                        store.runEditorAction(actionID)
+                    },
+                    onOpenCommandPalette: {
+                        store.openCommandPalette()
+                    },
+                    onToggleFormatStrip: {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            showingFormatStrip.toggle()
+                        }
+                    },
+                    onDismissEditor: {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                        store.saveAndExitEditMode()
+                    }
+                )
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+        }
+        .background(Color(.systemBackground).ignoresSafeArea())
+    }
+}
+
+private struct EditorFloatingToolbar: View {
+    let canUndo: Bool
+    let canRedo: Bool
+    let isFormatStripOpen: Bool
+    let onAction: (String) -> Void
+    let onOpenCommandPalette: () -> Void
+    let onToggleFormatStrip: () -> Void
+    let onDismissEditor: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    ToolbarIconButton(systemImage: "paperclip", label: "Insert attachment link", disabled: false) {
+                        onAction("embed")
+                    }
+                    ToolbarIconButton(systemImage: "command", label: "Command palette", disabled: false) {
+                        onOpenCommandPalette()
+                    }
+                    ToolbarIconButton(systemImage: "link", label: "Insert wikilink", disabled: false) {
+                        onAction("wikilink")
+                    }
+                    ToolbarIconButton(systemImage: "arrow.uturn.backward", label: "Undo", disabled: !canUndo) {
+                        onAction("undo")
+                    }
+                    ToolbarIconButton(systemImage: "arrow.uturn.forward", label: "Redo", disabled: !canRedo) {
+                        onAction("redo")
+                    }
+                    Button(action: onToggleFormatStrip) {
+                        Text("Aa")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .frame(width: 40, height: 36)
+                            .background(
+                                isFormatStripOpen ? Color(.tertiarySystemFill) : Color.clear,
+                                in: Capsule()
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Text formatting")
+
+                    ToolbarIconButton(systemImage: "checklist", label: "Checklist", disabled: false) {
+                        onAction("checklist")
+                    }
+                    ToolbarIconButton(systemImage: "list.bullet", label: "Bullet list", disabled: false) {
+                        onAction("bullet")
+                    }
+                    ToolbarIconButton(systemImage: "list.number", label: "Numbered list", disabled: false) {
+                        onAction("ordered")
+                    }
+                    ToolbarIconButton(systemImage: "decrease.indent", label: "Outdent", disabled: false) {
+                        onAction("outdent")
+                    }
+                    ToolbarIconButton(systemImage: "increase.indent", label: "Indent", disabled: false) {
+                        onAction("indent")
+                    }
+                }
+                .padding(.horizontal, 8)
+            }
+            .frame(height: 44)
+            .background(Color(.secondarySystemBackground).opacity(0.92), in: Capsule())
+            .overlay(Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 0.75))
+
+            Button(action: onDismissEditor) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 44, height: 44)
+                    .background(Color(.secondarySystemBackground).opacity(0.92), in: Circle())
+                    .overlay(Circle().stroke(Color.primary.opacity(0.10), lineWidth: 0.75))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Done editing")
         }
     }
 }
 
-private struct EditorFormattingToolbar: View {
-    let canUndo: Bool
-    let canRedo: Bool
+private struct EditorFormatPopupBar: View {
     let onAction: (String) -> Void
+
+    private static let formatItems: [EditorActionItem] = EditorActionItem.obsidianToolbar.filter {
+        ["bold", "italic", "strikethrough", "highlight", "code", "heading_1", "heading_2", "blockquote", "code_block", "callout", "hr", "link"].contains($0.id)
+    }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                ToolbarIconButton(systemImage: "arrow.uturn.backward", label: "Undo", disabled: !canUndo) {
-                    onAction("undo")
-                }
-                ToolbarIconButton(systemImage: "arrow.uturn.forward", label: "Redo", disabled: !canRedo) {
-                    onAction("redo")
-                }
-
-                Divider()
-                    .frame(height: 22)
-                    .padding(.horizontal, 4)
-
-                ForEach(EditorActionItem.obsidianToolbar) { item in
+            HStack(spacing: 2) {
+                ForEach(Self.formatItems) { item in
                     ToolbarIconButton(systemImage: item.systemImage, label: item.label, disabled: false) {
                         onAction(item.id)
                     }
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
         }
-        .background(.bar)
+        .frame(height: 42)
+        .background(Color(.secondarySystemBackground).opacity(0.94), in: Capsule())
+        .overlay(Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 0.75))
     }
 }
 
@@ -137,10 +197,12 @@ private struct ToolbarIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 16, weight: .medium))
-                .frame(width: 36, height: 34)
+                .font(.system(size: 16, weight: .regular))
+                .foregroundStyle(disabled ? .tertiary : .primary)
+                .frame(width: 38, height: 36)
                 .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .disabled(disabled)
         .accessibilityLabel(label)
     }
@@ -184,7 +246,7 @@ private struct MarkdownTextView: UIViewRepresentable {
     func makeUIView(context: Context) -> FocusableTextView {
         let view = FocusableTextView()
         view.delegate = context.coordinator
-        view.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        view.font = UIFont.systemFont(ofSize: fontSize, weight: .regular)
         view.tintColor = accentColor
         view.adjustsFontForContentSizeCategory = true
         view.autocapitalizationType = .sentences
@@ -194,7 +256,7 @@ private struct MarkdownTextView: UIViewRepresentable {
         view.smartInsertDeleteType = .no
         view.alwaysBounceVertical = true
         view.keyboardDismissMode = .interactive
-        view.textContainerInset = UIEdgeInsets(top: 16, left: 14, bottom: 96, right: 14)
+        view.textContainerInset = UIEdgeInsets(top: 64, left: 20, bottom: 96, right: 20)
         view.backgroundColor = .systemBackground
         return view
     }
@@ -202,7 +264,7 @@ private struct MarkdownTextView: UIViewRepresentable {
     func updateUIView(_ uiView: FocusableTextView, context: Context) {
         context.coordinator.onTextOrSelectionChange = onTextOrSelectionChange
         if uiView.font?.pointSize != fontSize {
-            uiView.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+            uiView.font = UIFont.systemFont(ofSize: fontSize, weight: .regular)
         }
         if uiView.tintColor != accentColor {
             uiView.tintColor = accentColor

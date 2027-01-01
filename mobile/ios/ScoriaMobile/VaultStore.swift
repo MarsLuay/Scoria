@@ -531,6 +531,7 @@ final class VaultStore: ObservableObject {
     private(set) var activeURL: URL?
     private var didStartSecurityScope = false
     private var latestSyncToken = 0
+    private var autoSaveTask: Task<Void, Never>?
 
     private enum DefaultsKey {
         static let bookmarkData = "scoria.mobile.lastVaultBookmark"
@@ -865,14 +866,36 @@ final class VaultStore: ObservableObject {
         editorSelectionEndUTF16 = selEnd
         latestSyncToken += 1
         let token = latestSyncToken
+        autoSaveTask?.cancel()
         Task {
             do {
                 let synced = try await worker.syncEditor(text: text, selStart: selStart, selEnd: selEnd)
                 if self.latestSyncToken == token {
                     self.editorState = synced
+                    if synced.dirty {
+                        self.scheduleAutoSave()
+                    }
                 }
             } catch {
                 self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func scheduleAutoSave() {
+        autoSaveTask?.cancel()
+        autoSaveTask = Task {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled, self.isEditing, self.editorState?.dirty == true else { return }
+            if let savedNote = try? await worker.saveEditor() {
+                self.activeNote = savedNote
+                let (_, properties, tags) = await worker.sidebarIndexes()
+                self.vaultProperties = properties
+                self.vaultTags = tags
+                if var current = self.editorState {
+                    current.dirty = false
+                    self.editorState = current
+                }
             }
         }
     }
