@@ -1,12 +1,15 @@
 package cc.scoria.mobile.ui
 
 import android.text.format.Formatter
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,12 +21,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
@@ -31,6 +38,7 @@ import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Refresh
@@ -42,6 +50,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,16 +60,23 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,11 +87,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cc.scoria.mobile.FileEntry
+import cc.scoria.mobile.MarkdownHtmlBuilder
+import cc.scoria.mobile.NoteTab
+import cc.scoria.mobile.NoteView
 import cc.scoria.mobile.ScoriaBridge
 import cc.scoria.mobile.VaultInfo
 import cc.scoria.mobile.VaultTreeNode
 import cc.scoria.mobile.VaultUiState
+import kotlinx.coroutines.launch
 
 @Composable
 fun ScoriaAppScreen(
@@ -86,7 +107,16 @@ fun ScoriaAppScreen(
     onCloseVault: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onToggleFolder: (String) -> Unit,
+    onOpenFileEntry: (FileEntry) -> Unit,
     onSelectFile: (FileEntry?) -> Unit,
+    onOpenInternalLink: (String) -> Unit,
+    onOpenNoteAtPath: (String) -> Unit,
+    onSwitchTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
+    onGoBack: () -> Unit,
+    onGoForward: () -> Unit,
+    onJumpToHeading: (String) -> Unit,
+    onConsumedPendingHeading: () -> Unit,
 ) {
     val info = state.sessionInfo
     if (info == null) {
@@ -96,7 +126,7 @@ fun ScoriaAppScreen(
             onReopenLastVault = onReopenLastVault,
         )
     } else {
-        VaultBrowserScreen(
+        VaultWorkspaceShell(
             state = state,
             info = info,
             onPickAnotherVault = onPickVault,
@@ -104,7 +134,15 @@ fun ScoriaAppScreen(
             onCloseVault = onCloseVault,
             onSearchQueryChange = onSearchQueryChange,
             onToggleFolder = onToggleFolder,
-            onSelectFile = onSelectFile,
+            onOpenFileEntry = onOpenFileEntry,
+            onOpenInternalLink = onOpenInternalLink,
+            onOpenNoteAtPath = onOpenNoteAtPath,
+            onSwitchTab = onSwitchTab,
+            onCloseTab = onCloseTab,
+            onGoBack = onGoBack,
+            onGoForward = onGoForward,
+            onJumpToHeading = onJumpToHeading,
+            onConsumedPendingHeading = onConsumedPendingHeading,
         )
     }
 
@@ -151,7 +189,7 @@ private fun WelcomeVaultScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Open an existing Obsidian or Scoria vault folder using Android Storage Access Framework to browse its folders and notes.",
+                    text = "Open an existing Obsidian or Scoria vault folder using Android Storage Access Framework to browse and read notes.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -202,7 +240,7 @@ private fun WelcomeVaultScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun VaultBrowserScreen(
+private fun VaultWorkspaceShell(
     state: VaultUiState,
     info: VaultInfo,
     onPickAnotherVault: () -> Unit,
@@ -210,185 +248,601 @@ private fun VaultBrowserScreen(
     onCloseVault: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onToggleFolder: (String) -> Unit,
-    onSelectFile: (FileEntry) -> Unit,
+    onOpenFileEntry: (FileEntry) -> Unit,
+    onOpenInternalLink: (String) -> Unit,
+    onOpenNoteAtPath: (String) -> Unit,
+    onSwitchTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
+    onGoBack: () -> Unit,
+    onGoForward: () -> Unit,
+    onJumpToHeading: (String) -> Unit,
+    onConsumedPendingHeading: () -> Unit,
+) {
+    val drawerState = rememberDrawerState(
+        initialValue = if (state.activeNote == null) DrawerValue.Open else DrawerValue.Closed,
+    )
+    val scope = rememberCoroutineScope()
+    var showTabsSheet by remember { mutableStateOf(false) }
+    var showInspectorSheet by remember { mutableStateOf(false) }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = true,
+        drawerContent = {
+            ModalDrawerSheet(modifier = Modifier.widthIn(max = 330.dp)) {
+                VaultDrawerContent(
+                    state = state,
+                    info = info,
+                    onPickAnotherVault = {
+                        scope.launch { drawerState.close() }
+                        onPickAnotherVault()
+                    },
+                    onRefresh = onRefresh,
+                    onCloseVault = onCloseVault,
+                    onSearchQueryChange = onSearchQueryChange,
+                    onToggleFolder = onToggleFolder,
+                    onOpenFileEntry = { entry ->
+                        onOpenFileEntry(entry)
+                        if (entry.kind == "markdown") {
+                            scope.launch { drawerState.close() }
+                        }
+                    },
+                )
+            }
+        },
+    ) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            Icon(Icons.Outlined.Menu, contentDescription = "Open navigation drawer")
+                        }
+                    },
+                    title = {
+                        Column {
+                            Text(
+                                text = state.activeTab?.title ?: info.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            state.activeNote?.let { note ->
+                                val parent = note.path.substringBeforeLast('/', "")
+                                val subtitle = if (parent.isEmpty()) info.name else "${info.name} / $parent"
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = { showInspectorSheet = true },
+                            enabled = state.activeNote != null,
+                        ) {
+                            Icon(Icons.Outlined.FormatListBulleted, contentDescription = "Outline and links")
+                        }
+                    },
+                )
+            },
+            bottomBar = {
+                BottomNavigationStrip(
+                    canGoBack = state.activeTab?.canGoBack == true,
+                    canGoForward = state.activeTab?.canGoForward == true,
+                    tabCount = maxOf(state.tabs.size, 1),
+                    hasActiveNote = state.activeNote != null,
+                    onGoBack = onGoBack,
+                    onGoForward = onGoForward,
+                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onOpenTabs = { showTabsSheet = true },
+                    onOpenInspector = { showInspectorSheet = true },
+                )
+            },
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                if (state.isLoading) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+
+                state.errorMessage?.let { error ->
+                    ErrorCallout(
+                        message = error,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+
+                val activeNote = state.activeNote
+                if (activeNote != null) {
+                    NoteReaderWebView(
+                        note = activeNote,
+                        info = info,
+                        vaultRootPath = state.activeRootPath,
+                        pendingHeading = state.pendingHeadingScroll,
+                        onOpenInternalLink = onOpenInternalLink,
+                        onSelectTag = { tag ->
+                            onSearchQueryChange(tag.trimStart('#'))
+                            scope.launch { drawerState.open() }
+                        },
+                        onConsumedPendingHeading = onConsumedPendingHeading,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Description,
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text("No note open", style = MaterialTheme.typography.titleMedium)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Open the vault drawer to pick a Markdown note to read.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(onClick = { scope.launch { drawerState.open() } }) {
+                            Text("Open Vault Drawer")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTabsSheet) {
+        TabsBottomSheet(
+            tabs = state.tabs,
+            activeTabId = state.activeTabId,
+            onSwitchTab = { id ->
+                showTabsSheet = false
+                onSwitchTab(id)
+            },
+            onCloseTab = onCloseTab,
+            onPickNote = {
+                showTabsSheet = false
+                scope.launch { drawerState.open() }
+            },
+            onDismiss = { showTabsSheet = false },
+        )
+    }
+
+    if (showInspectorSheet) {
+        state.activeNote?.let { note ->
+            NoteInspectorBottomSheet(
+                note = note,
+                onJumpToHeading = { heading ->
+                    showInspectorSheet = false
+                    onJumpToHeading(heading)
+                },
+                onOpenInternalLink = { link ->
+                    showInspectorSheet = false
+                    onOpenInternalLink(link)
+                },
+                onOpenSourceNote = { path ->
+                    showInspectorSheet = false
+                    onOpenNoteAtPath(path)
+                },
+                onDismiss = { showInspectorSheet = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BottomNavigationStrip(
+    canGoBack: Boolean,
+    canGoForward: Boolean,
+    tabCount: Int,
+    hasActiveNote: Boolean,
+    onGoBack: () -> Unit,
+    onGoForward: () -> Unit,
+    onOpenDrawer: () -> Unit,
+    onOpenTabs: () -> Unit,
+    onOpenInspector: () -> Unit,
+) {
+    Surface(tonalElevation = 2.dp) {
+        Column {
+            HorizontalDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onGoBack, enabled = canGoBack) {
+                    Icon(Icons.Outlined.ChevronLeft, contentDescription = "Back")
+                }
+                IconButton(onClick = onGoForward, enabled = canGoForward) {
+                    Icon(Icons.Outlined.ChevronRight, contentDescription = "Forward")
+                }
+                IconButton(onClick = onOpenDrawer) {
+                    Icon(Icons.Outlined.Folder, contentDescription = "Files")
+                }
+                IconButton(onClick = onOpenTabs) {
+                    Surface(
+                        shape = RoundedCornerShape(5.dp),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.onSurface),
+                        modifier = Modifier.size(22.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = tabCount.toString(),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = onOpenInspector, enabled = hasActiveNote) {
+                    Icon(Icons.Outlined.FormatListBulleted, contentDescription = "Outline")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultDrawerContent(
+    state: VaultUiState,
+    info: VaultInfo,
+    onPickAnotherVault: () -> Unit,
+    onRefresh: () -> Unit,
+    onCloseVault: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onToggleFolder: (String) -> Unit,
+    onOpenFileEntry: (FileEntry) -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = info.name,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+    Column(modifier = Modifier.fillMaxHeight()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = info.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${info.noteCount} notes · ${info.fileCount} files",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(Icons.Outlined.MoreVert, contentDescription = "Vault actions")
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Open Another Vault...") },
+                        leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) },
+                        onClick = {
+                            menuExpanded = false
+                            onPickAnotherVault()
+                        },
                     )
-                },
-                actions = {
-                    IconButton(onClick = onRefresh, enabled = !state.isLoading) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh vault")
+                    DropdownMenuItem(
+                        text = { Text("Refresh Vault") },
+                        leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
+                        onClick = {
+                            menuExpanded = false
+                            onRefresh()
+                        },
+                    )
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Close Vault") },
+                        leadingIcon = { Icon(Icons.Outlined.Close, null) },
+                        onClick = {
+                            menuExpanded = false
+                            onCloseVault()
+                        },
+                    )
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = state.searchQuery,
+            onValueChange = onSearchQueryChange,
+            placeholder = { Text("Filter files and folders") },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            trailingIcon = {
+                if (state.searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Clear filter")
                     }
-                    IconButton(onClick = { menuExpanded = true }) {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = "Vault actions")
+                }
+            },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+
+        HorizontalDivider(modifier = Modifier.padding(top = 4.dp))
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            if (state.isSearching) {
+                val folders = state.filteredFolders
+                val files = state.filteredFiles
+                if (folders.isNotEmpty()) {
+                    item(key = "matching-folders-header") {
+                        SectionHeader("Matching Folders (${folders.size})")
                     }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Open Another Vault...") },
-                            leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) },
-                            onClick = {
-                                menuExpanded = false
-                                onPickAnotherVault()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Refresh Vault") },
-                            leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
-                            onClick = {
-                                menuExpanded = false
-                                onRefresh()
-                            },
-                        )
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = { Text("Close Vault") },
-                            leadingIcon = { Icon(Icons.Outlined.Close, null) },
-                            onClick = {
-                                menuExpanded = false
-                                onCloseVault()
-                            },
-                        )
+                    items(folders, key = { "search-folder:$it" }) { folder ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                        ) {
+                            Icon(Icons.Outlined.Folder, contentDescription = null)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(folder, style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
-                },
-            )
-        },
-    ) { innerPadding ->
+                }
+
+                item(key = "matching-files-header") {
+                    SectionHeader("Matching Files (${files.size})")
+                }
+                items(files, key = { "search-file:${it.path}" }) { entry ->
+                    FileRow(
+                        entry = entry,
+                        subtitle = entry.parentFolder.ifEmpty { "/" },
+                        depth = 0,
+                        isSelected = entry.path == state.activeNote?.path,
+                        onClick = { onOpenFileEntry(entry) },
+                    )
+                }
+            } else {
+                val visibleRows = flattenVisibleTree(state.treeNodes, state.expandedFolders, depth = 0)
+                items(visibleRows, key = { it.node.id }) { row ->
+                    when (val node = row.node) {
+                        is VaultTreeNode.FolderNode -> {
+                            FolderRow(
+                                folder = node,
+                                depth = row.depth,
+                                expanded = node.path in state.expandedFolders,
+                                onToggle = { onToggleFolder(node.path) },
+                            )
+                        }
+                        is VaultTreeNode.FileNode -> {
+                            FileRow(
+                                entry = node.entry,
+                                subtitle = null,
+                                depth = row.depth,
+                                isSelected = node.entry.path == state.activeNote?.path,
+                                onClick = { onOpenFileEntry(node.entry) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TabsBottomSheet(
+    tabs: List<NoteTab>,
+    activeTabId: String?,
+    onSwitchTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
+    onPickNote: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
         ) {
-            if (state.isLoading) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Tabs (${tabs.size})", style = MaterialTheme.typography.titleLarge)
+                OutlinedButton(onClick = onPickNote) {
+                    Icon(Icons.Outlined.Add, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Pick Note")
+                }
             }
-
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = onSearchQueryChange,
-                placeholder = { Text("Filter files and folders") },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (state.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchQueryChange("") }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Clear filter")
+            Spacer(modifier = Modifier.height(12.dp))
+            if (tabs.isEmpty()) {
+                Text("No open tabs.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                tabs.forEach { tab ->
+                    val isActive = tab.id == activeTabId
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSwitchTab(tab.id) }
+                            .padding(vertical = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Description,
+                            contentDescription = null,
+                            tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tab.title,
+                                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = tab.currentPath,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = { onCloseTab(tab.id) }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Close tab")
                         }
                     }
-                },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp),
-            ) {
-                state.errorMessage?.let { error ->
-                    item(key = "error") {
-                        ErrorCallout(
-                            message = error,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        )
-                    }
                 }
+            }
+        }
+    }
+}
 
-                item(key = "summary") {
-                    VaultSummaryCard(
-                        info = info,
-                        isSafSnapshot = state.isSafSnapshot,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NoteInspectorBottomSheet(
+    note: NoteView,
+    onJumpToHeading: (String) -> Unit,
+    onOpenInternalLink: (String) -> Unit,
+    onOpenSourceNote: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val titles = listOf("Outline", "Backlinks", "Links", "Info")
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 28.dp),
+        ) {
+            Text(
+                text = MarkdownHtmlBuilder.displayTitle(note.path),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+            )
+            SecondaryTabRow(selectedTabIndex = selectedTab) {
+                titles.forEachIndexed { index, title ->
+                    Tab(
+                        selected = selectedTab == index,
+                        onClick = { selectedTab = index },
+                        text = { Text(title) },
                     )
                 }
-
-                if (state.isSearching) {
-                    val folders = state.filteredFolders
-                    val files = state.filteredFiles
-                    if (folders.isNotEmpty()) {
-                        item(key = "matching-folders-header") {
-                            SectionHeader("Matching Folders (${folders.size})")
-                        }
-                        items(folders, key = { "search-folder:$it" }) { folder ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                            ) {
-                                Icon(Icons.Outlined.Folder, contentDescription = null)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(folder, style = MaterialTheme.typography.bodyMedium)
+            }
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                when (selectedTab) {
+                    0 -> {
+                        if (note.headings.isEmpty()) {
+                            item { Text("No headings in this note.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        } else {
+                            items(note.headings) { heading ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onJumpToHeading(heading.heading) }
+                                        .padding(start = ((heading.level - 1).coerceAtLeast(0) * 12).dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "H${heading.level}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(heading.heading, style = MaterialTheme.typography.bodyMedium)
+                                }
                             }
                         }
                     }
-
-                    item(key = "matching-files-header") {
-                        SectionHeader("Matching Files (${files.size})")
-                    }
-
-                    if (files.isEmpty()) {
-                        item(key = "no-matches") {
-                            Text(
-                                text = "No matching files.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            )
-                        }
-                    } else {
-                        items(files, key = { "search-file:${it.path}" }) { entry ->
-                            FileRow(
-                                entry = entry,
-                                subtitle = entry.parentFolder.ifEmpty { "/" },
-                                depth = 0,
-                                onClick = { onSelectFile(entry) },
-                            )
-                        }
-                    }
-                } else {
-                    val visibleRows = flattenVisibleTree(state.treeNodes, state.expandedFolders, depth = 0)
-                    item(key = "files-header") {
-                        SectionHeader("Files")
-                    }
-                    if (visibleRows.isEmpty()) {
-                        item(key = "empty-vault") {
-                            Text(
-                                text = "This vault has no visible folders or files.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            )
-                        }
-                    } else {
-                        items(visibleRows, key = { it.node.id }) { row ->
-                            when (val node = row.node) {
-                                is VaultTreeNode.FolderNode -> {
-                                    val expanded = node.path in state.expandedFolders
-                                    FolderRow(
-                                        folder = node,
-                                        depth = row.depth,
-                                        expanded = expanded,
-                                        onToggle = { onToggleFolder(node.path) },
+                    1 -> {
+                        if (note.backlinks.isEmpty()) {
+                            item { Text("No backlinks point to this note.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        } else {
+                            items(note.backlinks) { backlink ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onOpenSourceNote(backlink.source) }
+                                        .padding(vertical = 6.dp),
+                                ) {
+                                    Text(MarkdownHtmlBuilder.displayTitle(backlink.source), fontWeight = FontWeight.Medium)
+                                    Text(
+                                        text = "${backlink.source}:${backlink.line + 1} · ${backlink.original}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                is VaultTreeNode.FileNode -> {
-                                    FileRow(
-                                        entry = node.entry,
-                                        subtitle = null,
-                                        depth = row.depth,
-                                        onClick = { onSelectFile(node.entry) },
+                            }
+                        }
+                    }
+                    2 -> {
+                        if (note.links.isEmpty()) {
+                            item { Text("No outgoing links in this note.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        } else {
+                            items(note.links) { link ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onOpenInternalLink(link.link) }
+                                        .padding(vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        text = link.displayText ?: link.link,
+                                        color = if (link.resolvedPath != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = link.resolvedPath ?: "Unresolved link",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
+                            }
+                        }
+                    }
+                    else -> {
+                        item { MetadataLine("Path", note.path) }
+                        item { MetadataLine("Words", note.words.toString()) }
+                        item { MetadataLine("Characters", note.chars.toString()) }
+                        if (note.tags.isNotEmpty()) {
+                            item {
+                                Text(
+                                    text = "Tags: ${note.tags.joinToString(" ")}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
@@ -416,62 +870,6 @@ private fun flattenVisibleTree(
         }
     }
     return rows
-}
-
-@Composable
-private fun VaultSummaryCard(
-    info: VaultInfo,
-    isSafSnapshot: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        ),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        ) {
-            MetricColumn("Notes", info.noteCount)
-            MetricColumn("Files", info.fileCount)
-            MetricColumn("Folders", info.folderCount)
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = info.configDir,
-                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (isSafSnapshot) {
-                    Text(
-                        text = "SAF read-only",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MetricColumn(label: String, value: Int) {
-    Column {
-        Text(
-            text = value.toString(),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
 }
 
 @Composable
@@ -533,9 +931,9 @@ private fun FileRow(
     entry: FileEntry,
     subtitle: String?,
     depth: Int,
+    isSelected: Boolean,
     onClick: () -> Unit,
 ) {
-    val context = LocalContext.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -546,7 +944,7 @@ private fun FileRow(
         Icon(
             imageVector = iconForKind(entry.kind),
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),
         )
         Spacer(modifier = Modifier.width(12.dp))
@@ -554,6 +952,8 @@ private fun FileRow(
             Text(
                 text = entry.name,
                 style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -567,12 +967,6 @@ private fun FileRow(
                 )
             }
         }
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = Formatter.formatShortFileSize(context, entry.size),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -609,7 +1003,7 @@ private fun FileMetadataBottomSheet(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "PR 4c scope: read-only vault opener and file browser. Markdown reading and editing follow in the next incremental PRs.",
+                    text = "Markdown notes open directly in the reading view. Rich previews for non-Markdown vault files follow in later incremental PRs.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

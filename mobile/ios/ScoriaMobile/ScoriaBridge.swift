@@ -62,6 +62,88 @@ struct VaultListing: Codable, Equatable {
     let files: [FileEntry]
 }
 
+struct HeadingInfo: Codable, Equatable, Identifiable {
+    let level: UInt8
+    let heading: String
+    let line: UInt32
+
+    var id: String { "\(line):\(level):\(heading)" }
+}
+
+struct LinkInfo: Codable, Equatable, Identifiable {
+    let link: String
+    let displayText: String?
+    let resolvedPath: String?
+    let line: UInt32
+
+    var id: String { "\(line):\(link)" }
+
+    enum CodingKeys: String, CodingKey {
+        case link
+        case displayText = "display_text"
+        case resolvedPath = "resolved_path"
+        case line
+    }
+}
+
+struct BacklinkInfo: Codable, Equatable, Identifiable {
+    let source: String
+    let original: String
+    let line: UInt32
+    let key: String?
+
+    var id: String { "\(source):\(line):\(original)" }
+}
+
+struct PropertyItem: Codable, Equatable, Identifiable {
+    let key: String
+    let valueType: String
+    let values: [String]
+
+    var id: String { key }
+
+    enum CodingKeys: String, CodingKey {
+        case key
+        case valueType = "value_type"
+        case values
+    }
+}
+
+struct EmbedInfo: Codable, Equatable, Identifiable {
+    let target: String
+    let displayText: String?
+    let resolvedPath: String?
+    let kind: String?
+    let line: UInt32
+    let embeddedHtml: String?
+
+    var id: String { "\(line):\(target)" }
+
+    enum CodingKeys: String, CodingKey {
+        case target
+        case displayText = "display_text"
+        case resolvedPath = "resolved_path"
+        case kind
+        case line
+        case embeddedHtml = "embedded_html"
+    }
+}
+
+/// Full rendered note view returned by `scoria_mobile_read_note_json`.
+struct NoteView: Codable, Equatable {
+    let path: String
+    let content: String
+    let html: String
+    let words: Int
+    let chars: Int
+    let tags: [String]
+    let properties: [PropertyItem]
+    let headings: [HeadingInfo]
+    let links: [LinkInfo]
+    let embeds: [EmbedInfo]
+    let backlinks: [BacklinkInfo]
+}
+
 /// Errors raised by `ScoriaVaultSession` calls into `scoria-mobile`.
 enum ScoriaBridgeError: LocalizedError, Equatable {
     case ffiError(String)
@@ -151,5 +233,26 @@ final class ScoriaVaultSession {
             scoria_mobile_list_files_json(handle),
             fallbackError: "Unable to list vault files"
         )
+    }
+
+    func readNote(at relativePath: String) throws -> NoteView {
+        try relativePath.withCString { cPath in
+            try ScoriaBridge.decodeJSON(
+                scoria_mobile_read_note_json(handle, cPath),
+                fallbackError: "Unable to read note \(relativePath)"
+            )
+        }
+    }
+
+    func resolveLink(_ linktext: String, from sourcePath: String) -> String? {
+        linktext.withCString { cLink in
+            sourcePath.withCString { cSource in
+                guard let ptr = scoria_mobile_resolve_link(handle, cLink, cSource) else {
+                    return nil
+                }
+                defer { scoria_mobile_string_free(ptr) }
+                return String(cString: ptr)
+            }
+        }
     }
 }

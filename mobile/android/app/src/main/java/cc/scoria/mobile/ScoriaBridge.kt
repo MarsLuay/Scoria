@@ -40,6 +40,61 @@ data class VaultListing(
     val files: List<FileEntry>,
 )
 
+@Serializable
+data class HeadingInfo(
+    val level: Int,
+    val heading: String,
+    val line: Int,
+)
+
+@Serializable
+data class LinkInfo(
+    val link: String,
+    @SerialName("display_text") val displayText: String? = null,
+    @SerialName("resolved_path") val resolvedPath: String? = null,
+    val line: Int,
+)
+
+@Serializable
+data class BacklinkInfo(
+    val source: String,
+    val original: String,
+    val line: Int,
+    val key: String? = null,
+)
+
+@Serializable
+data class PropertyItem(
+    val key: String,
+    @SerialName("value_type") val valueType: String,
+    val values: List<String> = emptyList(),
+)
+
+@Serializable
+data class EmbedInfo(
+    val target: String,
+    @SerialName("display_text") val displayText: String? = null,
+    @SerialName("resolved_path") val resolvedPath: String? = null,
+    val kind: String? = null,
+    val line: Int,
+    @SerialName("embedded_html") val embeddedHtml: String? = null,
+)
+
+@Serializable
+data class NoteView(
+    val path: String,
+    val content: String,
+    val html: String,
+    val words: Int,
+    val chars: Int,
+    val tags: List<String> = emptyList(),
+    val properties: List<PropertyItem> = emptyList(),
+    val headings: List<HeadingInfo> = emptyList(),
+    val links: List<LinkInfo> = emptyList(),
+    val embeds: List<EmbedInfo> = emptyList(),
+    val backlinks: List<BacklinkInfo> = emptyList(),
+)
+
 class ScoriaBridgeException(message: String) : Exception(message)
 
 internal object ScoriaJson {
@@ -71,6 +126,12 @@ object ScoriaNative {
 
     @JvmStatic
     external fun nativeListFilesJson(handle: Long): String?
+
+    @JvmStatic
+    external fun nativeReadNoteJson(handle: Long, relPath: String): String?
+
+    @JvmStatic
+    external fun nativeResolveLink(handle: Long, linktext: String, sourcePath: String): String?
 }
 
 object ScoriaBridge {
@@ -104,6 +165,18 @@ class ScoriaVaultSession(rootPath: String) : Closeable {
         val json = ScoriaNative.nativeListFilesJson(handle)
             ?: throw ScoriaBridge.lastErrorOrFallback("Unable to list vault files")
         return ScoriaJson.codec.decodeFromString(json)
+    }
+
+    fun readNote(relativePath: String): NoteView {
+        check(handle != 0L) { "Vault session has already been closed" }
+        val json = ScoriaNative.nativeReadNoteJson(handle, relativePath)
+            ?: throw ScoriaBridge.lastErrorOrFallback("Unable to read note $relativePath")
+        return ScoriaJson.codec.decodeFromString(json)
+    }
+
+    fun resolveLink(linktext: String, sourcePath: String): String? {
+        check(handle != 0L) { "Vault session has already been closed" }
+        return ScoriaNative.nativeResolveLink(handle, linktext, sourcePath)
     }
 
     override fun close() {

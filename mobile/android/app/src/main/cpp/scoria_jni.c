@@ -73,3 +73,54 @@ Java_cc_scoria_mobile_ScoriaNative_nativeListFilesJson(JNIEnv *env, jclass clazz
         scoria_mobile_list_files_json((const ScoriaMobileVault *)(intptr_t)handle)
     );
 }
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeReadNoteJson(
+    JNIEnv *env,
+    jclass clazz,
+    jlong handle,
+    jstring rel_path
+) {
+    (void)clazz;
+    if (handle == 0 || rel_path == NULL) {
+        return NULL;
+    }
+    const char *c_rel = (*env)->GetStringUTFChars(env, rel_path, NULL);
+    if (c_rel == NULL) {
+        return NULL;
+    }
+    char *json = scoria_mobile_read_note_json((const ScoriaMobileVault *)(intptr_t)handle, c_rel);
+    (*env)->ReleaseStringUTFChars(env, rel_path, c_rel);
+    return take_owned_string(env, json);
+}
+
+JNIEXPORT jstring JNICALL
+Java_cc_scoria_mobile_ScoriaNative_nativeResolveLink(
+    JNIEnv *env,
+    jclass clazz,
+    jlong handle,
+    jstring linktext,
+    jstring source_path
+) {
+    (void)clazz;
+    if (handle == 0 || linktext == NULL || source_path == NULL) {
+        return NULL;
+    }
+    const char *c_link = (*env)->GetStringUTFChars(env, linktext, NULL);
+    if (c_link == NULL) {
+        return NULL;
+    }
+    const char *c_source = (*env)->GetStringUTFChars(env, source_path, NULL);
+    if (c_source == NULL) {
+        (*env)->ReleaseStringUTFChars(env, linktext, c_link);
+        return NULL;
+    }
+    char *resolved = scoria_mobile_resolve_link(
+        (const ScoriaMobileVault *)(intptr_t)handle,
+        c_link,
+        c_source
+    );
+    (*env)->ReleaseStringUTFChars(env, source_path, c_source);
+    (*env)->ReleaseStringUTFChars(env, linktext, c_link);
+    return take_owned_string(env, resolved);
+}

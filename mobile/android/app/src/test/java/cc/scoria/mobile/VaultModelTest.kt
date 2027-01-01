@@ -6,7 +6,7 @@ import org.junit.Test
 
 class VaultModelTest {
     @Test
-    fun decodesVaultInfoAndListingFromRustJson() {
+    fun decodesVaultInfoListingAndNoteView() {
         val infoJson = """
             {
               "name": "DemoVault",
@@ -47,5 +47,38 @@ class VaultModelTest {
         val notesFolder = tree.first() as VaultTreeNode.FolderNode
         assertEquals("Notes", notesFolder.name)
         assertEquals(1, notesFolder.totalFiles)
+
+        val noteJson = """
+            {
+              "path": "Index.md",
+              "content": "---\ntitle: Home\n---\n# Index\n\nSee [[Basalt]]",
+              "html": "<h1 data-heading=\"Index\">Index</h1><p>See <a class=\"internal-link\" data-href=\"Basalt\" href=\"Basalt\">Basalt</a></p>",
+              "words": 3,
+              "chars": 14,
+              "tags": ["#guide"],
+              "properties": [
+                {"key": "title", "value_type": "text", "values": ["Home"]}
+              ],
+              "headings": [
+                {"level": 1, "heading": "Index", "line": 3}
+              ],
+              "links": [
+                {"link": "Basalt", "display_text": null, "resolved_path": "Notes/Geology/Basalt.md", "line": 5}
+              ],
+              "embeds": [
+                {"target": "Basalt", "display_text": null, "resolved_path": "Notes/Geology/Basalt.md", "kind": "markdown", "line": 6, "embedded_html": "<p>Embedded</p>"}
+              ],
+              "backlinks": []
+            }
+        """.trimIndent()
+
+        val note = ScoriaJson.codec.decodeFromString<NoteView>(noteJson)
+        assertEquals("Index.md", note.path)
+        assertEquals("Home", note.properties.first().values.first())
+        assertEquals("Notes/Geology/Basalt.md", note.embeds.first().resolvedPath)
+
+        val html = MarkdownHtmlBuilder.wrap(note, info)
+        assertTrue(html.contains("Properties (1)"))
+        assertTrue(html.contains("internal-embed"))
     }
 }

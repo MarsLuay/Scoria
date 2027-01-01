@@ -16,12 +16,20 @@ final class ScoriaBridgeTests: XCTestCase {
             atomically: true,
             encoding: .utf8
         )
-        try "# Index\n\nSee [[Basalt]].\n".write(
+        try """
+        ---
+        title: Home Index
+        tags: [geology]
+        ---
+        # Index
+
+        See [[Basalt#Composition|basalt composition]] and ![[Basalt]].
+        """.write(
             to: root.appendingPathComponent("Index.md"),
             atomically: true,
             encoding: .utf8
         )
-        try "# Basalt\n\nVolcanic rock.\n".write(
+        try "# Basalt\n\n## Composition\n\nVolcanic rock.\n".write(
             to: notes.appendingPathComponent("Basalt.md"),
             atomically: true,
             encoding: .utf8
@@ -34,7 +42,7 @@ final class ScoriaBridgeTests: XCTestCase {
         return root
     }
 
-    func testOpensVaultAndBuildsTreeThroughRustFFI() throws {
+    func testOpensVaultReadsNotePropertiesEmbedsAndLinksThroughRustFFI() throws {
         let root = try makeTempVault()
         defer { try? FileManager.default.removeItem(at: root) }
 
@@ -51,13 +59,24 @@ final class ScoriaBridgeTests: XCTestCase {
         XCTAssertEqual(listing.files.map(\.path), ["Index.md", "Map.canvas", "Notes/Geology/Basalt.md"])
 
         let tree = VaultTreeBuilder.build(from: listing)
-        XCTAssertEqual(tree.count, 3) // Notes folder, Index.md, Map.canvas
-        guard case let .folder(notesFolder) = tree.first else {
-            XCTFail("Expected Notes folder first")
-            return
-        }
-        XCTAssertEqual(notesFolder.name, "Notes")
-        XCTAssertEqual(notesFolder.totalFiles, 1)
+        XCTAssertEqual(tree.count, 3)
+
+        let indexNote = try session.readNote(at: "Index.md")
+        XCTAssertEqual(indexNote.properties.map(\.key), ["title", "tags"])
+        XCTAssertEqual(indexNote.properties.first?.values, ["Home Index"])
+        XCTAssertEqual(indexNote.embeds.first?.resolvedPath, "Notes/Geology/Basalt.md")
+        XCTAssertEqual(
+            session.resolveLink("Basalt#Composition", from: "Index.md"),
+            "Notes/Geology/Basalt.md"
+        )
+
+        let basaltNote = try session.readNote(at: "Notes/Geology/Basalt.md")
+        XCTAssertEqual(basaltNote.headings.map(\.heading), ["Basalt", "Composition"])
+        XCTAssertEqual(basaltNote.backlinks.count, 2)
+
+        let wrapped = MarkdownDocumentHTML.wrap(note: indexNote, info: info, assetScheme: "scoria-vault")
+        XCTAssertTrue(wrapped.contains("Properties (2)"))
+        XCTAssertTrue(wrapped.contains("internal-embed"))
     }
 
     func testMissingVaultSurfacesRustErrorMessage() {

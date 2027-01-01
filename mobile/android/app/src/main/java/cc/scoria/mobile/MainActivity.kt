@@ -37,9 +37,28 @@ class MainActivity : ComponentActivity() {
                     onCloseVault = { viewModel.closeVault() },
                     onSearchQueryChange = { viewModel.updateSearchQuery(it) },
                     onToggleFolder = { viewModel.toggleFolder(it) },
+                    onOpenFileEntry = { viewModel.openFileEntry(it) },
                     onSelectFile = { viewModel.selectFile(it) },
+                    onOpenInternalLink = { viewModel.openInternalLink(it) },
+                    onOpenNoteAtPath = { viewModel.openNote(it) },
+                    onSwitchTab = { viewModel.switchToTab(it) },
+                    onCloseTab = { viewModel.closeTab(it) },
+                    onGoBack = { viewModel.goBack() },
+                    onGoForward = { viewModel.goForward() },
+                    onJumpToHeading = { heading ->
+                        viewModel.activeNoteOrNull()?.let { _ ->
+                            viewModel.openNote(
+                                viewModel.uiState.value.activeNote?.path ?: return@let,
+                                inNewTab = false,
+                                heading = heading,
+                            )
+                        }
+                    },
+                    onConsumedPendingHeading = { viewModel.consumePendingHeading() },
                 )
             }
         }
     }
 }
+
+private fun VaultViewModel.activeNoteOrNull(): NoteView? = uiState.value.activeNote

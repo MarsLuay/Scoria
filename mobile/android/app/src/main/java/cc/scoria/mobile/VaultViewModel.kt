@@ -4,19 +4,55 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+data class NoteTab(
+    val id: String = UUID.randomUUID().toString(),
+    val history: List<String>,
+    val historyIndex: Int = 0,
+) {
+    val currentPath: String
+        get() = history[historyIndex]
+
+    val title: String
+        get() = MarkdownHtmlBuilder.displayTitle(currentPath)
+
+    val canGoBack: Boolean
+        get() = historyIndex > 0
+
+    val canGoForward: Boolean
+        get() = historyIndex + 1 < history.size
+
+    fun navigatedTo(path: String): NoteTab {
+        if (currentPath.equals(path, ignoreCase = true)) return this
+        val prefix = history.subList(0, historyIndex + 1)
+        return copy(history = prefix + path, historyIndex = prefix.size)
+    }
+
+    fun steppedBack(): NoteTab? = if (canGoBack) copy(historyIndex = historyIndex - 1) else null
+
+    fun steppedForward(): NoteTab? = if (canGoForward) copy(historyIndex = historyIndex + 1) else null
+}
 
 data class VaultUiState(
     val sessionInfo: VaultInfo? = null,
     val listing: VaultListing? = null,
     val treeNodes: List<VaultTreeNode> = emptyList(),
     val expandedFolders: Set<String> = emptySet(),
+    val tabs: List<NoteTab> = emptyList(),
+    val activeTabId: String? = null,
+    val activeNote: NoteView? = null,
+    val activeRootPath: String? = null,
+    val pendingHeadingScroll: String? = null,
     val recentVaultName: String? = null,
     val isSafSnapshot: Boolean = false,
     val isLoading: Boolean = false,
@@ -24,6 +60,9 @@ data class VaultUiState(
     val searchQuery: String = "",
     val selectedFile: FileEntry? = null,
 ) {
+    val activeTab: NoteTab?
+        get() = activeTabId?.let { id -> tabs.firstOrNull { it.id == id } }
+
     val isSearching: Boolean
         get() = searchQuery.trim().isNotEmpty()
 
@@ -46,6 +85,8 @@ data class VaultUiState(
 
 class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences(PREFS_NAME, Application.MODE_PRIVATE)
+    private val sessionMutex = Mutex()
+    private var activeSession: ScoriaVaultSession? = null
     private var activeTreeUri: Uri? = null
 
     private val _uiState = MutableStateFlow(
@@ -55,6 +96,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         )
     )
     val uiState: StateFlow<VaultUiState> = _uiState.asStateFlow()
+
+    override fun onCleared() {
+        super.onCleared()
+        activeSession?.close()
+        activeSession = null
+    }
 
     fun openTreeUri(uri: Uri) {
         loadVault(uri, persistSelection = true)
@@ -76,12 +123,23 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeVault() {
         activeTreeUri = null
+        viewModelScope.launch(Dispatchers.IO) {
+            sessionMutex.withLock {
+                activeSession?.close()
+                activeSession = null
+            }
+        }
         _uiState.update {
             it.copy(
                 sessionInfo = null,
                 listing = null,
                 treeNodes = emptyList(),
                 expandedFolders = emptySet(),
+                tabs = emptyList(),
+                activeTabId = null,
+                activeNote = null,
+                activeRootPath = null,
+                pendingHeadingScroll = null,
                 isSafSnapshot = false,
                 isLoading = false,
                 errorMessage = null,
@@ -110,15 +168,168 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(selectedFile = entry) }
     }
 
+    fun consumePendingHeading() {
+        _uiState.update { it.copy(pendingHeadingScroll = null) }
+    }
+
+    fun openFileEntry(entry: FileEntry, inNewTab: Boolean = false) {
+        if (entry.kind == "markdown") {
+            openNote(entry.path, inNewTab = inNewTab, heading = null)
+        } else {
+            _uiState.update { it.copy(selectedFile = entry) }
+        }
+    }
+
+    fun openNote(path: String, inNewTab: Boolean = false, heading: String? = null) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        val session = activeSession ?: error("No vault is currently open.")
+                        session.readNote(path)
+                    }
+                }
+            }
+            result.onSuccess { note ->
+                _uiState.update { state ->
+                    val currentId = state.activeTabId
+                    val currentIndex = if (!inNewTab && currentId != null) {
+                        state.tabs.indexOfFirst { it.id == currentId }
+                    } else {
+                        -1
+                    }
+                    if (currentIndex >= 0) {
+                        val updatedTabs = state.tabs.toMutableList()
+                        updatedTabs[currentIndex] = updatedTabs[currentIndex].navigatedTo(note.path)
+                        state.copy(
+                            tabs = updatedTabs,
+                            activeNote = note,
+                            pendingHeadingScroll = heading,
+                            errorMessage = null,
+                        )
+                    } else {
+                        val tab = NoteTab(history = listOf(note.path))
+                        state.copy(
+                            tabs = state.tabs + tab,
+                            activeTabId = tab.id,
+                            activeNote = note,
+                            pendingHeadingScroll = heading,
+                            errorMessage = null,
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Unable to open note.") }
+            }
+        }
+    }
+
+    fun openInternalLink(linktext: String) {
+        val sourcePath = _uiState.value.activeNote?.path ?: return
+        val split = linktext.split('#', limit = 2)
+        val notePart = split.firstOrNull().orEmpty()
+        val heading = split.getOrNull(1)
+
+        if (notePart.isEmpty() && !heading.isNullOrEmpty()) {
+            _uiState.update { it.copy(pendingHeadingScroll = heading) }
+            return
+        }
+
+        viewModelScope.launch {
+            val resolved = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    activeSession?.resolveLink(linktext, sourcePath)
+                }
+            }
+            if (resolved == null) {
+                _uiState.update {
+                    it.copy(errorMessage = "\"$notePart\" does not exist in this vault yet.")
+                }
+                return@launch
+            }
+            val fileEntry = _uiState.value.listing?.files?.firstOrNull {
+                it.path.equals(resolved, ignoreCase = true)
+            }
+            if (fileEntry != null && fileEntry.kind != "markdown") {
+                _uiState.update { it.copy(selectedFile = fileEntry) }
+                return@launch
+            }
+            openNote(resolved, inNewTab = false, heading = heading)
+        }
+    }
+
+    fun switchToTab(tabId: String) {
+        val tab = _uiState.value.tabs.firstOrNull { it.id == tabId } ?: return
+        _uiState.update { it.copy(activeTabId = tab.id) }
+        loadNoteIntoActiveView(tab.currentPath)
+    }
+
+    fun closeTab(tabId: String) {
+        val state = _uiState.value
+        val idx = state.tabs.indexOfFirst { it.id == tabId }
+        if (idx < 0) return
+        val remaining = state.tabs.toMutableList().apply { removeAt(idx) }
+        if (remaining.isEmpty()) {
+            _uiState.update { it.copy(tabs = emptyList(), activeTabId = null, activeNote = null) }
+            return
+        }
+        if (state.activeTabId == tabId) {
+            val nextTab = remaining[minOf(idx, remaining.lastIndex)]
+            _uiState.update { it.copy(tabs = remaining, activeTabId = nextTab.id) }
+            loadNoteIntoActiveView(nextTab.currentPath)
+        } else {
+            _uiState.update { it.copy(tabs = remaining) }
+        }
+    }
+
+    fun goBack() {
+        val state = _uiState.value
+        val idx = state.tabs.indexOfFirst { it.id == state.activeTabId }
+        if (idx < 0) return
+        val stepped = state.tabs[idx].steppedBack() ?: return
+        val updatedTabs = state.tabs.toMutableList().apply { this[idx] = stepped }
+        _uiState.update { it.copy(tabs = updatedTabs) }
+        loadNoteIntoActiveView(stepped.currentPath)
+    }
+
+    fun goForward() {
+        val state = _uiState.value
+        val idx = state.tabs.indexOfFirst { it.id == state.activeTabId }
+        if (idx < 0) return
+        val stepped = state.tabs[idx].steppedForward() ?: return
+        val updatedTabs = state.tabs.toMutableList().apply { this[idx] = stepped }
+        _uiState.update { it.copy(tabs = updatedTabs) }
+        loadNoteIntoActiveView(stepped.currentPath)
+    }
+
+    private fun loadNoteIntoActiveView(path: String) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                sessionMutex.withLock {
+                    runCatching {
+                        activeSession?.readNote(path) ?: error("No vault is currently open.")
+                    }
+                }
+            }
+            result.onSuccess { note ->
+                _uiState.update { it.copy(activeNote = note, errorMessage = null) }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Unable to open note.") }
+            }
+        }
+    }
+
     private fun loadVault(uri: Uri, persistSelection: Boolean) {
+        val switchingUri = activeTreeUri != uri
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
 
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val context = getApplication<Application>()
-                    val resolved = SafVaultResolver.resolve(context, uri)
-                    ScoriaVaultSession(resolved.rootPath).use { session ->
+                sessionMutex.withLock {
+                    runCatching {
+                        val context = getApplication<Application>()
+                        val resolved = SafVaultResolver.resolve(context, uri)
+                        val session = ScoriaVaultSession(resolved.rootPath)
                         val rawInfo = session.info()
                         val displayInfo = if (resolved.isSafSnapshot && resolved.displayName.isNotBlank()) {
                             rawInfo.copy(name = resolved.displayName)
@@ -127,30 +338,57 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         val listing = session.listFiles()
                         val tree = VaultTreeBuilder.build(listing)
-                        Triple(displayInfo, listing, Pair(tree, resolved.isSafSnapshot))
+                        val initialPath = defaultEntryNotePath(listing)
+                        val initialNote = initialPath?.let { runCatching { session.readNote(it) }.getOrNull() }
+                        activeSession?.close()
+                        activeSession = session
+                        VaultLoadResult(displayInfo, listing, tree, resolved, initialNote)
                     }
                 }
             }
 
-            result.onSuccess { (info, listing, extra) ->
+            result.onSuccess { loaded ->
                 activeTreeUri = uri
                 if (persistSelection) {
                     prefs.edit()
                         .putString(KEY_RECENT_URI, uri.toString())
-                        .putString(KEY_RECENT_NAME, info.name)
+                        .putString(KEY_RECENT_NAME, loaded.info.name)
                         .apply()
                 }
-                _uiState.update {
-                    it.copy(
-                        sessionInfo = info,
-                        listing = listing,
-                        treeNodes = extra.first,
-                        expandedFolders = emptySet(),
-                        recentVaultName = info.name,
-                        isSafSnapshot = extra.second,
-                        isLoading = false,
-                        errorMessage = null,
-                    )
+                _uiState.update { current ->
+                    val currentActivePath = current.activeNote?.path
+                    if (switchingUri || current.tabs.isEmpty()) {
+                        val initialTab = loaded.initialNote?.let { NoteTab(history = listOf(it.path)) }
+                        current.copy(
+                            sessionInfo = loaded.info,
+                            listing = loaded.listing,
+                            treeNodes = loaded.tree,
+                            expandedFolders = emptySet(),
+                            tabs = initialTab?.let { listOf(it) } ?: emptyList(),
+                            activeTabId = initialTab?.id,
+                            activeNote = loaded.initialNote,
+                            activeRootPath = loaded.resolved.rootPath,
+                            recentVaultName = loaded.info.name,
+                            isSafSnapshot = loaded.resolved.isSafSnapshot,
+                            isLoading = false,
+                            errorMessage = null,
+                        )
+                    } else {
+                        current.copy(
+                            sessionInfo = loaded.info,
+                            listing = loaded.listing,
+                            treeNodes = loaded.tree,
+                            activeRootPath = loaded.resolved.rootPath,
+                            recentVaultName = loaded.info.name,
+                            isSafSnapshot = loaded.resolved.isSafSnapshot,
+                            isLoading = false,
+                            errorMessage = null,
+                        ).also {
+                            if (currentActivePath != null) {
+                                loadNoteIntoActiveView(currentActivePath)
+                            }
+                        }
+                    }
                 }
             }.onFailure { error ->
                 _uiState.update {
@@ -163,9 +401,26 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private data class VaultLoadResult(
+        val info: VaultInfo,
+        val listing: VaultListing,
+        val tree: List<VaultTreeNode>,
+        val resolved: ResolvedVaultLocation,
+        val initialNote: NoteView?,
+    )
+
     private companion object {
         const val PREFS_NAME = "scoria_mobile_prefs"
         const val KEY_RECENT_URI = "recent_tree_uri"
         const val KEY_RECENT_NAME = "recent_vault_name"
+
+        fun defaultEntryNotePath(listing: VaultListing): String? {
+            val mdFiles = listing.files.filter { it.kind == "markdown" }
+            val preferred = listOf("Home.md", "Index.md", "README.md")
+            for (name in preferred) {
+                mdFiles.firstOrNull { it.path.equals(name, ignoreCase = true) }?.let { return it.path }
+            }
+            return mdFiles.firstOrNull()?.path
+        }
     }
 }

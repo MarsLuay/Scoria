@@ -3,13 +3,17 @@ import SwiftUI
 struct ContentView: View {
     @ObservedObject var store: VaultStore
     @State private var showingFolderPicker = false
+    @State private var showingTabsSheet = false
+    @State private var showingInspectorSheet = false
 
     var body: some View {
         Group {
             if let info = store.sessionInfo {
-                VaultBrowserView(
+                VaultWorkspaceShell(
                     store: store,
                     info: info,
+                    showingTabsSheet: $showingTabsSheet,
+                    showingInspectorSheet: $showingInspectorSheet,
                     onPickAnotherVault: { showingFolderPicker = true }
                 )
             } else {
@@ -34,6 +38,28 @@ struct ContentView: View {
         .sheet(item: $store.selectedFile) { entry in
             FileMetadataSheet(entry: entry)
         }
+        .sheet(isPresented: $showingTabsSheet) {
+            TabsSwitcherSheet(store: store, isPresented: $showingTabsSheet)
+        }
+        .sheet(isPresented: $showingInspectorSheet) {
+            if let note = store.activeNote {
+                NoteInspectorSheet(
+                    note: note,
+                    onJumpToHeading: { heading in
+                        showingInspectorSheet = false
+                        store.pendingHeadingScroll = heading
+                    },
+                    onOpenNoteLink: { linktext in
+                        showingInspectorSheet = false
+                        store.openInternalLink(linktext)
+                    },
+                    onOpenSourceNote: { path in
+                        showingInspectorSheet = false
+                        store.openNote(at: path)
+                    }
+                )
+            }
+        }
     }
 }
 
@@ -54,7 +80,7 @@ private struct WelcomeVaultView: View {
                     Text("Scoria")
                         .font(.largeTitle.weight(.bold))
 
-                    Text("Open an existing Obsidian or Scoria vault folder from Files to browse its folders and notes.")
+                    Text("Open an existing Obsidian or Scoria vault folder from Files to browse and read notes.")
                         .font(.body)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -105,78 +131,295 @@ private struct WelcomeVaultView: View {
     }
 }
 
-private struct VaultBrowserView: View {
+private struct VaultWorkspaceShell: View {
     @ObservedObject var store: VaultStore
     let info: VaultInfo
+    @Binding var showingTabsSheet: Bool
+    @Binding var showingInspectorSheet: Bool
     let onPickAnotherVault: () -> Void
 
     @State private var expandedFolders: Set<String> = []
+
+    var body: some View {
+        GeometryReader { proxy in
+            let drawerWidth = min(330, max(270, proxy.size.width * 0.82))
+
+            ZStack(alignment: .leading) {
+                VStack(spacing: 0) {
+                    TopReaderHeader(
+                        store: store,
+                        info: info,
+                        onOpenInspector: { showingInspectorSheet = true }
+                    )
+
+                    if let errorMessage = store.errorMessage {
+                        ErrorCallout(message: errorMessage)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                    }
+
+                    ReaderBodyPane(
+                        store: store,
+                        info: info,
+                        onOpenDrawer: {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                store.isDrawerOpen = true
+                            }
+                        }
+                    )
+
+                    BottomMobileNavBar(
+                        store: store,
+                        onToggleDrawer: {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                store.isDrawerOpen.toggle()
+                            }
+                        },
+                        onShowTabs: { showingTabsSheet = true },
+                        onShowInspector: { showingInspectorSheet = true }
+                    )
+                }
+
+                if store.isDrawerOpen {
+                    Color.black.opacity(0.32)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                store.isDrawerOpen = false
+                            }
+                        }
+                        .transition(.opacity)
+
+                    NavigationDrawerView(
+                        store: store,
+                        info: info,
+                        expandedFolders: $expandedFolders,
+                        onPickAnotherVault: {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                store.isDrawerOpen = false
+                            }
+                            onPickAnotherVault()
+                        },
+                        onCloseDrawer: {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                store.isDrawerOpen = false
+                            }
+                        }
+                    )
+                    .frame(width: drawerWidth)
+                    .background(Color(.systemBackground))
+                    .shadow(color: .black.opacity(0.18), radius: 14, x: 4, y: 0)
+                    .transition(.move(edge: .leading))
+                }
+            }
+        }
+    }
+}
+
+private struct TopReaderHeader: View {
+    @ObservedObject var store: VaultStore
+    let info: VaultInfo
+    let onOpenInspector: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    store.isDrawerOpen.toggle()
+                }
+            } label: {
+                Image(systemName: "sidebar.left")
+                    .font(.title3)
+                    .frame(width: 34, height: 34)
+            }
+            .accessibilityLabel("Toggle navigation drawer")
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(store.activeTab?.title ?? info.name)
+                    .font(.headline)
+                    .lineLimit(1)
+                if let note = store.activeNote {
+                    let parent = (note.path as NSString).deletingLastPathComponent
+                    Text(parent.isEmpty || parent == "." ? info.name : "\(info.name) / \(parent)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer()
+
+            if store.isLoading {
+                ProgressView()
+                    .controlSize(.small)
+            }
+
+            Button(action: onOpenInspector) {
+                Image(systemName: "list.bullet.indent")
+                    .font(.title3)
+                    .frame(width: 34, height: 34)
+            }
+            .disabled(store.activeNote == nil)
+            .accessibilityLabel("Outline and links")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
+        .overlay(alignment: .bottom) {
+            Divider()
+        }
+    }
+}
+
+private struct ReaderBodyPane: View {
+    @ObservedObject var store: VaultStore
+    let info: VaultInfo
+    let onOpenDrawer: () -> Void
+
+    var body: some View {
+        if let note = store.activeNote {
+            NoteReaderWebView(
+                note: note,
+                info: info,
+                vaultRootURL: store.activeURL,
+                pendingHeading: store.pendingHeadingScroll,
+                onOpenInternalLink: { linktext in
+                    store.openInternalLink(linktext)
+                },
+                onSelectTag: { tag in
+                    store.searchText = tag.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        store.isDrawerOpen = true
+                    }
+                },
+                onConsumedPendingHeading: {
+                    store.pendingHeadingScroll = nil
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 16) {
+                Spacer()
+                Image(systemName: "doc.text.magnifyingglass")
+                    .font(.system(size: 44))
+                    .foregroundStyle(.secondary)
+                Text("No note open")
+                    .font(.title3.weight(.semibold))
+                Text("Open the vault drawer to pick a Markdown note to read.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 280)
+                Button("Open Vault Drawer", action: onOpenDrawer)
+                    .buttonStyle(.borderedProminent)
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+private struct BottomMobileNavBar: View {
+    @ObservedObject var store: VaultStore
+    let onToggleDrawer: () -> Void
+    let onShowTabs: () -> Void
+    let onShowInspector: () -> Void
+
+    var body: some View {
+        HStack {
+            Button {
+                store.goBack()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .frame(width: 44, height: 36)
+            }
+            .disabled(!(store.activeTab?.canGoBack ?? false))
+            .accessibilityLabel("Navigate back")
+
+            Spacer()
+
+            Button {
+                store.goForward()
+            } label: {
+                Image(systemName: "chevron.right")
+                    .frame(width: 44, height: 36)
+            }
+            .disabled(!(store.activeTab?.canGoForward ?? false))
+            .accessibilityLabel("Navigate forward")
+
+            Spacer()
+
+            Button(action: onToggleDrawer) {
+                Image(systemName: "folder")
+                    .frame(width: 44, height: 36)
+            }
+            .accessibilityLabel("Files")
+
+            Spacer()
+
+            Button(action: onShowTabs) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 5)
+                        .strokeBorder(Color.primary, lineWidth: 1.5)
+                        .frame(width: 22, height: 22)
+                    Text("\(max(store.tabs.count, 1))")
+                        .font(.caption2.weight(.bold).monospacedDigit())
+                }
+                .frame(width: 44, height: 36)
+            }
+            .accessibilityLabel("Open tabs")
+
+            Spacer()
+
+            Button(action: onShowInspector) {
+                Image(systemName: "list.bullet.rectangle")
+                    .frame(width: 44, height: 36)
+            }
+            .disabled(store.activeNote == nil)
+            .accessibilityLabel("Note outline and backlinks")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(.bar)
+        .overlay(alignment: .top) {
+            Divider()
+        }
+    }
+}
+
+private struct NavigationDrawerView: View {
+    @ObservedObject var store: VaultStore
+    let info: VaultInfo
+    @Binding var expandedFolders: Set<String>
+    let onPickAnotherVault: () -> Void
+    let onCloseDrawer: () -> Void
 
     private var isSearching: Bool {
         !store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
-        List {
-            if let errorMessage = store.errorMessage {
-                Section {
-                    ErrorCallout(message: errorMessage)
-                }
-            }
-
-            Section {
-                VaultSummaryRow(info: info)
-            }
-
-            if isSearching {
-                SearchResultsSections(
-                    folders: store.filteredFolders,
-                    files: store.filteredFiles,
-                    onSelectFile: { store.selectedFile = $0 }
-                )
-            } else if store.treeNodes.isEmpty {
-                Section("Files") {
-                    Text("This vault has no visible folders or files.")
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(info.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                    Text("\(info.noteCount) notes · \(info.fileCount) files")
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-            } else {
-                Section("Files") {
-                    ForEach(store.treeNodes) { node in
-                        VaultTreeRow(
-                            node: node,
-                            expandedFolders: $expandedFolders,
-                            onSelectFile: { store.selectedFile = $0 }
-                        )
-                    }
-                }
-            }
-        }
-        .listStyle(.insetGrouped)
-        .navigationTitle(info.name)
-        .searchable(text: $store.searchText, prompt: "Filter files and folders")
-        .refreshable {
-            store.refresh()
-        }
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if store.isLoading {
-                    ProgressView()
-                }
+                Spacer()
                 Menu {
-                    Button {
-                        onPickAnotherVault()
-                    } label: {
+                    Button(action: onPickAnotherVault) {
                         Label("Open Another Vault...", systemImage: "folder.badge.plus")
                     }
-
                     Button {
                         store.refresh()
                     } label: {
                         Label("Refresh Vault", systemImage: "arrow.clockwise")
                     }
-
                     Divider()
-
                     Button(role: .destructive) {
                         store.closeVault()
                     } label: {
@@ -184,41 +427,252 @@ private struct VaultBrowserView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
+                        .font(.title3)
                 }
-                .accessibilityLabel("Vault actions")
+                Button(action: onCloseDrawer) {
+                    Image(systemName: "xmark")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("Filter files and folders", text: $store.searchText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                if !store.searchText.isEmpty {
+                    Button {
+                        store.searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+
+            Divider()
+
+            List {
+                if isSearching {
+                    SearchResultsSections(
+                        folders: store.filteredFolders,
+                        files: store.filteredFiles,
+                        activePath: store.activeNote?.path,
+                        onSelectFile: { store.openFileEntry($0) }
+                    )
+                } else if store.treeNodes.isEmpty {
+                    Text("This vault has no visible folders or files.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(store.treeNodes) { node in
+                        VaultTreeRow(
+                            node: node,
+                            expandedFolders: $expandedFolders,
+                            activePath: store.activeNote?.path,
+                            onSelectFile: { store.openFileEntry($0) }
+                        )
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .refreshable {
+                store.refresh()
             }
         }
     }
 }
 
-private struct VaultSummaryRow: View {
-    let info: VaultInfo
+private struct TabsSwitcherSheet: View {
+    @ObservedObject var store: VaultStore
+    @Binding var isPresented: Bool
 
     var body: some View {
-        HStack(spacing: 16) {
-            MetricBadge(label: "Notes", value: info.noteCount)
-            MetricBadge(label: "Files", value: info.fileCount)
-            MetricBadge(label: "Folders", value: info.folderCount)
-            Spacer()
-            Text(info.configDir)
-                .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
+        NavigationStack {
+            List {
+                if store.tabs.isEmpty {
+                    Text("No open note tabs.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(store.tabs) { tab in
+                        HStack {
+                            Button {
+                                store.switchToTab(tab.id)
+                                isPresented = false
+                            } label: {
+                                HStack {
+                                    Image(systemName: tab.id == store.activeTabID ? "doc.text.fill" : "doc.text")
+                                        .foregroundStyle(tab.id == store.activeTabID ? Color.accentColor : .secondary)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(tab.title)
+                                            .font(.body.weight(tab.id == store.activeTabID ? .semibold : .regular))
+                                            .foregroundStyle(.primary)
+                                        Text(tab.currentPath)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                }
+                            }
+                            Button(role: .destructive) {
+                                store.closeTab(tab.id)
+                            } label: {
+                                Image(systemName: "xmark.circle")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Tabs (\(store.tabs.count))")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        isPresented = false
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            store.isDrawerOpen = true
+                        }
+                    } label: {
+                        Label("Pick Note", systemImage: "plus")
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { isPresented = false }
+                }
+            }
         }
-        .padding(.vertical, 4)
     }
 }
 
-private struct MetricBadge: View {
-    let label: String
-    let value: Int
+private struct NoteInspectorSheet: View {
+    enum Panel: String, CaseIterable, Identifiable {
+        case outline = "Outline"
+        case backlinks = "Backlinks"
+        case links = "Links"
+        case info = "Info"
+
+        var id: String { rawValue }
+    }
+
+    let note: NoteView
+    let onJumpToHeading: (String) -> Void
+    let onOpenNoteLink: (String) -> Void
+    let onOpenSourceNote: (String) -> Void
+
+    @State private var panel: Panel = .outline
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("\(value)")
-                .font(.headline.monospacedDigit())
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("Inspector", selection: $panel) {
+                    ForEach(Panel.allCases) { item in
+                        Text(item.rawValue).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding()
+
+                List {
+                    switch panel {
+                    case .outline:
+                        if note.headings.isEmpty {
+                            Text("No headings in this note.")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(note.headings) { heading in
+                                Button {
+                                    onJumpToHeading(heading.heading)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Text("H\(heading.level)")
+                                            .font(.caption.monospaced())
+                                            .foregroundStyle(Color.accentColor)
+                                        Text(heading.heading)
+                                            .foregroundStyle(.primary)
+                                            .padding(.leading, CGFloat(max(0, Int(heading.level) - 1) * 10))
+                                    }
+                                }
+                            }
+                        }
+
+                    case .backlinks:
+                        if note.backlinks.isEmpty {
+                            Text("No backlinks point to this note.")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(note.backlinks) { backlink in
+                                Button {
+                                    onOpenSourceNote(backlink.source)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(MarkdownDocumentHTML.displayTitle(for: backlink.source))
+                                            .font(.body.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                        Text("\(backlink.source):\(backlink.line + 1) · \(backlink.original)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+
+                    case .links:
+                        if note.links.isEmpty {
+                            Text("No outgoing links in this note.")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(note.links) { link in
+                                Button {
+                                    onOpenNoteLink(link.link)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(link.displayText ?? link.link)
+                                            .foregroundStyle(link.resolvedPath != nil ? Color.accentColor : .secondary)
+                                        Text(link.resolvedPath ?? "Unresolved link")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+
+                    case .info:
+                        Section("Stats") {
+                            LabeledContent("Path", value: note.path)
+                            LabeledContent("Words", value: "\(note.words)")
+                            LabeledContent("Characters", value: "\(note.chars)")
+                        }
+                        if !note.tags.isEmpty {
+                            Section("Tags") {
+                                ForEach(note.tags, id: \.self) { tag in
+                                    Text(tag)
+                                        .font(.body.monospaced())
+                                }
+                            }
+                        }
+                    }
+                }
+                .listStyle(.insetGrouped)
+            }
+            .navigationTitle(MarkdownDocumentHTML.displayTitle(for: note.path))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
         }
     }
 }
@@ -226,6 +680,7 @@ private struct MetricBadge: View {
 private struct SearchResultsSections: View {
     let folders: [String]
     let files: [FileEntry]
+    let activePath: String?
     let onSelectFile: (FileEntry) -> Void
 
     var body: some View {
@@ -244,7 +699,11 @@ private struct SearchResultsSections: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(files) { entry in
-                    FileRowButton(entry: entry, subtitle: entry.parentFolder.isEmpty ? "/" : entry.parentFolder) {
+                    FileRowButton(
+                        entry: entry,
+                        subtitle: entry.parentFolder.isEmpty ? "/" : entry.parentFolder,
+                        isSelected: entry.path == activePath
+                    ) {
                         onSelectFile(entry)
                     }
                 }
@@ -256,6 +715,7 @@ private struct SearchResultsSections: View {
 private struct VaultTreeRow: View {
     let node: VaultTreeNode
     @Binding var expandedFolders: Set<String>
+    let activePath: String?
     let onSelectFile: (FileEntry) -> Void
 
     var body: some View {
@@ -281,6 +741,7 @@ private struct VaultTreeRow: View {
                         VaultTreeRow(
                             node: child,
                             expandedFolders: $expandedFolders,
+                            activePath: activePath,
                             onSelectFile: onSelectFile
                         )
                     }
@@ -298,7 +759,7 @@ private struct VaultTreeRow: View {
                 }
             }
         case let .file(entry):
-            FileRowButton(entry: entry, subtitle: nil) {
+            FileRowButton(entry: entry, subtitle: nil, isSelected: entry.path == activePath) {
                 onSelectFile(entry)
             }
         }
@@ -308,18 +769,20 @@ private struct VaultTreeRow: View {
 private struct FileRowButton: View {
     let entry: FileEntry
     let subtitle: String?
+    let isSelected: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Image(systemName: iconName(for: entry.kind))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
                     .frame(width: 20)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.name)
-                        .foregroundStyle(.primary)
+                        .fontWeight(isSelected ? .semibold : .regular)
+                        .foregroundStyle(isSelected ? Color.accentColor : .primary)
                         .lineLimit(1)
                     if let subtitle {
                         Text(subtitle)
@@ -330,10 +793,6 @@ private struct FileRowButton: View {
                 }
 
                 Spacer()
-
-                Text(ByteCountFormatter.string(fromByteCount: Int64(entry.size), countStyle: .file))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -379,7 +838,7 @@ private struct FileMetadataSheet: View {
 
                 Section {
                     Label(
-                        "PR 4b scope: read-only vault opener and file browser. Markdown reading and editing follow in the next incremental PRs.",
+                        "Markdown notes open directly in the reading view. Rich previews for non-Markdown vault files follow in later incremental PRs.",
                         systemImage: "info.circle"
                     )
                     .font(.footnote)

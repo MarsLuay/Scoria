@@ -8,8 +8,9 @@
 
 pub mod ffi;
 
-use scoria_cache::{all_tags, index_markdown, LinkResolver, MetadataCache};
+use scoria_cache::{all_tags, index_markdown, note_properties, LinkResolver, MetadataCache};
 use scoria_formats::config::{AppConfig, AppearanceConfig};
+use scoria_formats::properties::{PropertyType, Value as PropertyValue};
 use scoria_formats::FileKind;
 use scoria_markdown::html::{render_html_with, HtmlOptions};
 use scoria_markdown::{parse_with, Options as ParseOptions};
@@ -117,6 +118,25 @@ pub struct BacklinkInfo {
     pub key: Option<String>,
 }
 
+/// Parsed YAML frontmatter property entry from [`scoria_cache::note_properties`].
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PropertyItem {
+    pub key: String,
+    pub value_type: &'static str,
+    pub values: Vec<String>,
+}
+
+/// Resolved embed reference (`![[...]]` or `![...](...)`) inside a note.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct EmbedInfo {
+    pub target: String,
+    pub display_text: Option<String>,
+    pub resolved_path: Option<String>,
+    pub kind: Option<&'static str>,
+    pub line: u32,
+    pub embedded_html: Option<String>,
+}
+
 /// Full note payload returned by [`MobileVault::read_note`].
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct NoteView {
@@ -126,8 +146,10 @@ pub struct NoteView {
     pub words: usize,
     pub chars: usize,
     pub tags: Vec<String>,
+    pub properties: Vec<PropertyItem>,
     pub headings: Vec<HeadingInfo>,
     pub links: Vec<LinkInfo>,
+    pub embeds: Vec<EmbedInfo>,
     pub backlinks: Vec<BacklinkInfo>,
 }
 
@@ -291,6 +313,12 @@ impl MobileVault {
                 line: l.position.start.line,
             })
             .collect();
+        let properties = extract_properties(&content);
+        let embeds = meta
+            .embeds
+            .iter()
+            .map(|e| self.build_embed_info(e, path, strict))
+            .collect();
         let backlinks = self
             .cache
             .backlinks(path)
@@ -310,10 +338,47 @@ impl MobileVault {
             words: counts.words,
             chars: counts.chars,
             tags,
+            properties,
             headings,
             links,
+            embeds,
             backlinks,
         })
+    }
+
+    fn build_embed_info(
+        &self,
+        embed: &scoria_cache::LinkCache,
+        source_path: &str,
+        strict_line_breaks: bool,
+    ) -> EmbedInfo {
+        let resolved_path = self
+            .cache
+            .resolve(&embed.link, source_path)
+            .map(str::to_string);
+        let kind = resolved_path.as_deref().and_then(|resolved| {
+            self.vault
+                .files()
+                .iter()
+                .find(|f| f.path == resolved)
+                .map(|f| kind_label(f.kind))
+        });
+        let embedded_html = match (resolved_path.as_deref(), kind) {
+            (Some(resolved), Some("markdown")) if !resolved.eq_ignore_ascii_case(source_path) => {
+                self.texts
+                    .get(resolved)
+                    .map(|text| render_markdown_html(text, strict_line_breaks))
+            }
+            _ => None,
+        };
+        EmbedInfo {
+            target: embed.link.clone(),
+            display_text: embed.display_text.clone(),
+            resolved_path,
+            kind,
+            line: embed.position.start.line,
+            embedded_html,
+        }
     }
 
     /// Writes `content` to an existing or relative vault note path safely,
@@ -484,6 +549,51 @@ fn kind_label(kind: FileKind) -> &'static str {
     }
 }
 
+fn extract_properties(content: &str) -> Vec<PropertyItem> {
+    let Some(props) = note_properties(content) else {
+        return Vec::new();
+    };
+    props
+        .entries
+        .into_iter()
+        .map(|entry| {
+            let (value_type, values) = match entry.value {
+                PropertyValue::Text(v) => (
+                    if entry.key == "tags" {
+                        PropertyType::Tags.as_str()
+                    } else if entry.key == "aliases" {
+                        PropertyType::Aliases.as_str()
+                    } else {
+                        PropertyType::Text.as_str()
+                    },
+                    vec![v],
+                ),
+                PropertyValue::Number(n) => (PropertyType::Number.as_str(), vec![n.to_string()]),
+                PropertyValue::Checkbox(b) => {
+                    (PropertyType::Checkbox.as_str(), vec![b.to_string()])
+                }
+                PropertyValue::List(items) => {
+                    let kind = if entry.key == "tags" {
+                        PropertyType::Tags.as_str()
+                    } else if entry.key == "aliases" {
+                        PropertyType::Aliases.as_str()
+                    } else {
+                        PropertyType::MultiText.as_str()
+                    };
+                    (kind, items)
+                }
+                PropertyValue::Empty => ("empty", Vec::new()),
+                PropertyValue::Other(raw) => ("other", vec![raw]),
+            };
+            PropertyItem {
+                key: entry.key,
+                value_type,
+                values,
+            }
+        })
+        .collect()
+}
+
 struct SearchInputs {
     tags: Vec<String>,
     blocks: Vec<Range<usize>>,
@@ -559,7 +669,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             root.join("Index.md"),
-            "# Home\n\nSee [[Notes/Target|Target Note]] #guide\n",
+            "---\ntitle: Home Note\ntags: [guide]\npublished: true\n---\n# Home\n\nSee [[Notes/Target|Target Note]] and ![[Notes/Target]] #guide\n",
         )
         .unwrap();
         std::fs::write(
@@ -583,8 +693,25 @@ mod tests {
         assert_eq!(listing.folders, vec!["Notes"]);
         assert_eq!(listing.files.len(), 2);
 
+        let index = mv.read_note("Index.md").unwrap();
+        assert_eq!(index.properties.len(), 3);
+        assert_eq!(index.properties[0].key, "title");
+        assert_eq!(index.properties[0].values, vec!["Home Note"]);
+        assert_eq!(index.properties[1].key, "tags");
+        assert_eq!(index.properties[1].values, vec!["guide"]);
+        assert_eq!(index.embeds.len(), 1);
+        assert_eq!(
+            index.embeds[0].resolved_path.as_deref(),
+            Some("Notes/Target.md")
+        );
+        assert!(index.embeds[0]
+            .embedded_html
+            .as_deref()
+            .unwrap_or("")
+            .contains("Hello mobile Scoria."));
+
         let target = mv.read_note("Notes/Target.md").unwrap();
-        assert_eq!(target.backlinks.len(), 1);
+        assert_eq!(target.backlinks.len(), 2);
         assert_eq!(target.backlinks[0].source, "Index.md");
         assert!(target.html.contains("Hello mobile Scoria."));
 
