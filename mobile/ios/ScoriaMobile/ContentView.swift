@@ -324,6 +324,11 @@ private struct LocationChoiceCard: View {
     }
 }
 
+private enum SidebarDragAxis {
+    case horizontal
+    case vertical
+}
+
 private struct VaultWorkspaceShell: View {
     @ObservedObject var store: VaultStore
     let info: VaultInfo
@@ -331,19 +336,38 @@ private struct VaultWorkspaceShell: View {
     let onPickAnotherVault: () -> Void
 
     @State private var expandedFolders: Set<String> = []
+    @State private var dragTranslation: CGFloat = 0
+    @State private var dragAxis: SidebarDragAxis? = nil
 
     var body: some View {
         GeometryReader { proxy in
             let drawerWidth = min(330, max(270, proxy.size.width * 0.82))
+            let baseOffset: CGFloat = store.isDrawerOpen ? drawerWidth : (store.isRightDrawerOpen ? -drawerWidth : 0)
+            let minOffset: CGFloat = (store.activeNote != nil || store.isRightDrawerOpen) ? -drawerWidth : 0
+            let maxOffset: CGFloat = drawerWidth
+            let activeDrag = (dragAxis == .horizontal) ? dragTranslation : 0
+            let offsetX = min(maxOffset, max(minOffset, baseOffset + activeDrag))
+            let progress = min(1, abs(offsetX) / drawerWidth)
+            let springAnim = Animation.spring(response: 0.28, dampingFraction: 0.88)
 
             ZStack {
                 VStack(spacing: 0) {
                     TopReaderHeader(
                         store: store,
                         info: info,
-                        onOpenInspector: {
-                            withAnimation(.easeInOut(duration: 0.22)) {
-                                store.openRightSideView(store.inspectorPanel)
+                        onToggleLeftSidebar: {
+                            withAnimation(springAnim) {
+                                store.isRightDrawerOpen = false
+                                store.isDrawerOpen.toggle()
+                            }
+                        },
+                        onToggleRightSidebar: {
+                            withAnimation(springAnim) {
+                                if store.isRightDrawerOpen {
+                                    store.isRightDrawerOpen = false
+                                } else {
+                                    store.openRightSideView(store.inspectorPanel)
+                                }
                             }
                         }
                     )
@@ -358,7 +382,8 @@ private struct VaultWorkspaceShell: View {
                         store: store,
                         info: info,
                         onOpenDrawer: {
-                            withAnimation(.easeInOut(duration: 0.22)) {
+                            withAnimation(springAnim) {
+                                store.isRightDrawerOpen = false
                                 store.isDrawerOpen = true
                             }
                         }
@@ -371,30 +396,33 @@ private struct VaultWorkspaceShell: View {
                         onShowCommands: { store.openCommandPalette() }
                     )
                 }
+                .offset(x: offsetX * 0.16)
 
-                if store.isDrawerOpen {
-                    Color.black.opacity(0.32)
+                if progress > 0.001 {
+                    Color.black.opacity(0.32 * progress)
                         .ignoresSafeArea()
                         .onTapGesture {
-                            withAnimation(.easeInOut(duration: 0.22)) {
+                            withAnimation(springAnim) {
                                 store.isDrawerOpen = false
+                                store.isRightDrawerOpen = false
                             }
                         }
-                        .transition(.opacity)
+                }
 
+                if offsetX > 0.5 || store.isDrawerOpen {
                     HStack(spacing: 0) {
                         NavigationDrawerView(
                             store: store,
                             info: info,
                             expandedFolders: $expandedFolders,
                             onPickAnotherVault: {
-                                withAnimation(.easeInOut(duration: 0.22)) {
+                                withAnimation(springAnim) {
                                     store.isDrawerOpen = false
                                 }
                                 onPickAnotherVault()
                             },
                             onCloseDrawer: {
-                                withAnimation(.easeInOut(duration: 0.22)) {
+                                withAnimation(springAnim) {
                                     store.isDrawerOpen = false
                                 }
                             }
@@ -402,30 +430,21 @@ private struct VaultWorkspaceShell: View {
                         .frame(width: drawerWidth)
                         .background(Color(.systemBackground))
                         .shadow(color: .black.opacity(0.18), radius: 14, x: 4, y: 0)
+                        .offset(x: offsetX - drawerWidth)
 
-                        Spacer()
+                        Spacer(minLength: 0)
                     }
-                    .transition(.move(edge: .leading))
                 }
 
-                if store.isRightDrawerOpen, let note = store.activeNote {
-                    Color.black.opacity(0.32)
-                        .ignoresSafeArea()
-                        .onTapGesture {
-                            withAnimation(.easeInOut(duration: 0.22)) {
-                                store.isRightDrawerOpen = false
-                            }
-                        }
-                        .transition(.opacity)
-
+                if (offsetX < -0.5 || store.isRightDrawerOpen), let note = store.activeNote {
                     HStack(spacing: 0) {
-                        Spacer()
+                        Spacer(minLength: 0)
 
                         RightSideInspectorDrawer(
                             store: store,
                             note: note,
                             onClose: {
-                                withAnimation(.easeInOut(duration: 0.22)) {
+                                withAnimation(springAnim) {
                                     store.isRightDrawerOpen = false
                                 }
                             }
@@ -433,30 +452,55 @@ private struct VaultWorkspaceShell: View {
                         .frame(width: drawerWidth)
                         .background(Color(.systemBackground))
                         .shadow(color: .black.opacity(0.18), radius: 14, x: -4, y: 0)
+                        .offset(x: drawerWidth + offsetX)
                     }
-                    .transition(.move(edge: .trailing))
                 }
             }
             .simultaneousGesture(
-                DragGesture(minimumDistance: 28, coordinateSpace: .local)
-                    .onEnded { value in
-                        let horizontal = value.translation.width
-                        let vertical = abs(value.translation.height)
-                        guard abs(horizontal) > max(60, vertical * 1.6) else { return }
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            if horizontal > 0 {
-                                if store.isRightDrawerOpen {
-                                    store.isRightDrawerOpen = false
-                                } else if value.startLocation.x < 48 {
-                                    store.isDrawerOpen = true
-                                }
-                            } else {
-                                if store.isDrawerOpen {
-                                    store.isDrawerOpen = false
-                                } else if value.startLocation.x > proxy.size.width - 48, store.activeNote != nil {
-                                    store.openRightSideView(store.inspectorPanel)
-                                }
+                DragGesture(minimumDistance: 16, coordinateSpace: .local)
+                    .onChanged { value in
+                        if dragAxis == nil {
+                            let dx = abs(value.translation.width)
+                            let dy = abs(value.translation.height)
+                            if dx > 16 && dx > dy * 1.25 {
+                                dragAxis = .horizontal
+                            } else if dy > 16 && dy >= dx {
+                                dragAxis = .vertical
                             }
+                        }
+                        if dragAxis == .horizontal {
+                            dragTranslation = value.translation.width
+                        }
+                    }
+                    .onEnded { value in
+                        defer {
+                            dragAxis = nil
+                        }
+                        guard dragAxis == .horizontal else {
+                            dragTranslation = 0
+                            return
+                        }
+                        let currentOffset = min(maxOffset, max(minOffset, baseOffset + value.translation.width))
+                        let projected = min(
+                            maxOffset,
+                            max(minOffset, baseOffset + value.predictedEndTranslation.width * 0.55 + value.translation.width * 0.45)
+                        )
+                        withAnimation(springAnim) {
+                            if store.isDrawerOpen {
+                                let shouldClose = currentOffset < drawerWidth * 0.68 || projected < drawerWidth * 0.55
+                                store.isDrawerOpen = !shouldClose
+                                store.isRightDrawerOpen = false
+                            } else if store.isRightDrawerOpen {
+                                let shouldClose = currentOffset > -drawerWidth * 0.68 || projected > -drawerWidth * 0.55
+                                store.isRightDrawerOpen = !shouldClose
+                                store.isDrawerOpen = false
+                            } else if currentOffset > drawerWidth * 0.32 || projected > drawerWidth * 0.45 {
+                                store.isRightDrawerOpen = false
+                                store.isDrawerOpen = true
+                            } else if (currentOffset < -drawerWidth * 0.32 || projected < -drawerWidth * 0.45), store.activeNote != nil {
+                                store.openRightSideView(store.inspectorPanel)
+                            }
+                            dragTranslation = 0
                         }
                     }
             )
@@ -467,21 +511,17 @@ private struct VaultWorkspaceShell: View {
 private struct TopReaderHeader: View {
     @ObservedObject var store: VaultStore
     let info: VaultInfo
-    let onOpenInspector: () -> Void
+    let onToggleLeftSidebar: () -> Void
+    let onToggleRightSidebar: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.22)) {
-                    store.isRightDrawerOpen = false
-                    store.isDrawerOpen.toggle()
-                }
-            } label: {
+            Button(action: onToggleLeftSidebar) {
                 Image(systemName: "sidebar.left")
                     .font(.title3)
                     .frame(width: 34, height: 34)
             }
-            .accessibilityLabel("Toggle navigation drawer")
+            .accessibilityLabel("Toggle left sidebar")
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(store.activeTab?.title ?? info.name)
@@ -525,13 +565,13 @@ private struct TopReaderHeader: View {
             .disabled(store.activeNote == nil)
             .accessibilityLabel(store.isEditing ? "Switch to reading view" : "Edit note")
 
-            Button(action: onOpenInspector) {
+            Button(action: onToggleRightSidebar) {
                 Image(systemName: "sidebar.right")
                     .font(.title3)
                     .frame(width: 34, height: 34)
             }
             .disabled(store.activeNote == nil)
-            .accessibilityLabel("Side views: outline, backlinks, links")
+            .accessibilityLabel("Toggle right sidebar")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -734,7 +774,7 @@ private struct NavigationDrawerView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
 
-            Picker("Left Drawer", selection: $store.drawerTab) {
+            Picker("Left Sidebar", selection: $store.drawerTab) {
                 ForEach(DrawerTab.allCases) { tab in
                     Text(tab.rawValue).tag(tab)
                 }

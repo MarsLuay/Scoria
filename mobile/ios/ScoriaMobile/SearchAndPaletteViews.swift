@@ -266,7 +266,7 @@ struct RightSideInspectorDrawer: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
 
-            Picker("Side View", selection: $store.inspectorPanel) {
+            Picker("Right Sidebar", selection: $store.inspectorPanel) {
                 ForEach(InspectorPanel.allCases) { item in
                     Text(item.rawValue).tag(item)
                 }
