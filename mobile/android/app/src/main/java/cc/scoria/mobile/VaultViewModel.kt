@@ -47,8 +47,8 @@ enum class DrawerTab(val label: String) {
 }
 
 enum class InspectorPanel(val label: String) {
-    OUTLINE("Outline"),
     BACKLINKS("Backlinks"),
+    OUTLINE("Outline"),
     LINKS("Links"),
     INFO("Info"),
 }
@@ -112,7 +112,7 @@ data class VaultUiState(
     val commandQuery: String = "",
     val commandItems: List<CommandItem> = emptyList(),
     val showingInspectorSheet: Boolean = false,
-    val inspectorPanel: InspectorPanel = InspectorPanel.OUTLINE,
+    val inspectorPanel: InspectorPanel = InspectorPanel.BACKLINKS,
     val showingNewNoteDialog: Boolean = false,
     val showingSettings: Boolean = false,
     val selectedLanguage: AppLanguage = AppLanguage.EN,

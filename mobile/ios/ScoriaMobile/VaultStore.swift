@@ -49,8 +49,8 @@ enum DrawerTab: String, CaseIterable, Identifiable {
 }
 
 enum InspectorPanel: String, CaseIterable, Identifiable {
-    case outline = "Outline"
     case backlinks = "Backlinks"
+    case outline = "Outline"
     case links = "Links"
     case info = "Info"
 
@@ -340,7 +340,7 @@ final class VaultStore: ObservableObject {
     @Published var isDrawerOpen = false
     @Published var drawerTab: DrawerTab = .files
     @Published var isRightDrawerOpen = false
-    @Published var inspectorPanel: InspectorPanel = .outline
+    @Published var inspectorPanel: InspectorPanel = .backlinks
 
     @Published var vaultSearchQuery = ""
     @Published private(set) var vaultSearchHits: [SearchHit] = []

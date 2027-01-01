@@ -69,6 +69,7 @@ import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.UnfoldMore
@@ -837,6 +838,7 @@ private fun VaultWorkspaceShell(
                             onVaultSearchQueryChange("tag:$tag")
                             openLeftSidebar()
                         },
+                        onRefresh = onRefresh,
                         onDismiss = { closeSidebars() },
                     )
                 }
@@ -1560,54 +1562,116 @@ private fun RightSidebarContent(
     onOpenInternalLink: (String) -> Unit,
     onOpenSourceNote: (String) -> Unit,
     onSearchTag: (String) -> Unit,
+    onRefresh: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var showUnlinkedMentions by remember { mutableStateOf(false) }
+    var panelMenuExpanded by remember { mutableStateOf(false) }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = note?.let { MarkdownHtmlBuilder.displayTitle(it.path) } ?: "Right Sidebar",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Outlined.Close, contentDescription = "Close right sidebar")
-            }
-        }
-        SecondaryTabRow(selectedTabIndex = selectedPanel.ordinal) {
-            InspectorPanel.entries.forEach { panel ->
-                Tab(
-                    selected = selectedPanel == panel,
-                    onClick = { onSelectPanel(panel) },
-                    text = { Text(panel.label) },
-                )
-            }
-        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             when (selectedPanel) {
+                InspectorPanel.BACKLINKS -> {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Linked mentions",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = (note?.backlinks?.size ?: 0).toString(),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (note == null || note.backlinks.isEmpty()) {
+                        item {
+                            Text(
+                                text = "No backlinks found.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        items(note.backlinks) { backlink ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenSourceNote(backlink.source) }
+                                    .padding(vertical = 6.dp),
+                            ) {
+                                Text(MarkdownHtmlBuilder.displayTitle(backlink.source), fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = "${backlink.source}:${backlink.line + 1} · ${backlink.original}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    item { Spacer(modifier = Modifier.height(12.dp)) }
+                    item {
+                        Text(
+                            text = "Unlinked mentions",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showUnlinkedMentions = !showUnlinkedMentions }
+                                .padding(vertical = 4.dp),
+                        )
+                    }
+                    if (showUnlinkedMentions) {
+                        item {
+                            Text(
+                                text = "No unlinked mentions found.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
                 InspectorPanel.OUTLINE -> {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Outline",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = (note?.headings?.size ?: 0).toString(),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     if (note == null) {
                         item { Text("Open or create a note to view its outline.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     } else if (note.headings.isEmpty()) {
-                        item { Text("No headings in this note.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        item { Text("No headings found.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     } else {
                         items(note.headings) { heading ->
                             Row(
@@ -1628,34 +1692,29 @@ private fun RightSidebarContent(
                         }
                     }
                 }
-                InspectorPanel.BACKLINKS -> {
-                    if (note == null) {
-                        item { Text("Open or create a note to view backlinks.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    } else if (note.backlinks.isEmpty()) {
-                        item { Text("No backlinks point to this note.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    } else {
-                        items(note.backlinks) { backlink ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenSourceNote(backlink.source) }
-                                    .padding(vertical = 6.dp),
-                            ) {
-                                Text(MarkdownHtmlBuilder.displayTitle(backlink.source), fontWeight = FontWeight.Medium)
-                                Text(
-                                    text = "${backlink.source}:${backlink.line + 1} · ${backlink.original}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                InspectorPanel.LINKS -> {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Outgoing links",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = (note?.links?.size ?: 0).toString(),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
-                }
-                InspectorPanel.LINKS -> {
                     if (note == null) {
                         item { Text("Open or create a note to view outgoing links.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     } else if (note.links.isEmpty()) {
-                        item { Text("No outgoing links in this note.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        item { Text("No outgoing links found.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     } else {
                         items(note.links) { link ->
                             Column(
@@ -1698,6 +1757,133 @@ private fun RightSidebarContent(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            Box {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { panelMenuExpanded = true },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = selectedPanel.label,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Outlined.UnfoldMore,
+                            contentDescription = "Right sidebar view",
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = panelMenuExpanded,
+                    onDismissRequest = { panelMenuExpanded = false },
+                ) {
+                    InspectorPanel.entries.forEach { panel ->
+                        DropdownMenuItem(
+                            text = { Text(panel.label) },
+                            trailingIcon = if (selectedPanel == panel) {
+                                { Icon(Icons.Outlined.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                panelMenuExpanded = false
+                                onSelectPanel(panel)
+                            },
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Box {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { moreMenuExpanded = true },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.MoreHoriz,
+                            contentDescription = "Right sidebar options",
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = moreMenuExpanded,
+                    onDismissRequest = { moreMenuExpanded = false },
+                ) {
+                    if (selectedPanel == InspectorPanel.BACKLINKS) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (showUnlinkedMentions) "Hide unlinked mentions" else "Show unlinked mentions",
+                                )
+                            },
+                            onClick = {
+                                moreMenuExpanded = false
+                                showUnlinkedMentions = !showUnlinkedMentions
+                            },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Refresh vault") },
+                        leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
+                        onClick = {
+                            moreMenuExpanded = false
+                            onRefresh()
+                        },
+                    )
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Close right sidebar") },
+                        leadingIcon = { Icon(Icons.Outlined.Close, null) },
+                        onClick = {
+                            moreMenuExpanded = false
+                            onDismiss()
+                        },
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onRefresh),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Sync,
+                        contentDescription = "Refresh vault",
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }

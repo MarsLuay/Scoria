@@ -248,41 +248,97 @@ struct RightSideInspectorDrawer: View {
     let note: NoteView?
     let onClose: () -> Void
 
+    @State private var showUnlinkedMentions = false
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text(note.map { MarkdownDocumentHTML.displayTitle(for: $0.path) } ?? "Right Sidebar")
-                    .font(.headline)
-                    .lineLimit(1)
-                Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-
-            Picker("Right Sidebar", selection: $store.inspectorPanel) {
-                ForEach(InspectorPanel.allCases) { item in
-                    Text(item.rawValue).tag(item)
-                }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
-
-            Divider()
-
             List {
                 switch store.inspectorPanel {
+                case .backlinks:
+                    Section {
+                        HStack {
+                            Text("Linked mentions")
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Text("\(note?.backlinks.count ?? 0)")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+
+                        if let note, !note.backlinks.isEmpty {
+                            ForEach(note.backlinks) { backlink in
+                                Button {
+                                    store.openNote(at: backlink.source)
+                                    onClose()
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(MarkdownDocumentHTML.displayTitle(for: backlink.source))
+                                            .font(.body.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                        Text("\(backlink.source):\(backlink.line + 1) · \(backlink.original)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                            }
+                        } else {
+                            Text("No backlinks found.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                        }
+                    }
+
+                    Section {
+                        Button {
+                            showUnlinkedMentions.toggle()
+                        } label: {
+                            HStack {
+                                Text("Unlinked mentions")
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+
+                        if showUnlinkedMentions {
+                            Text("No unlinked mentions found.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                        }
+                    }
+
                 case .outline:
+                    HStack {
+                        Text("Outline")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Text("\(note?.headings.count ?? 0)")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+
                     if let note {
                         if note.headings.isEmpty {
-                            Text("No headings in this note.")
+                            Text("No headings found.")
+                                .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
                         } else {
                             ForEach(note.headings) { heading in
                                 Button {
@@ -298,45 +354,38 @@ struct RightSideInspectorDrawer: View {
                                             .padding(.leading, CGFloat(max(0, Int(heading.level) - 1) * 10))
                                     }
                                 }
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
                             }
                         }
                     } else {
                         Text("Open or create a note to view its outline.")
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
-                    }
-
-                case .backlinks:
-                    if let note {
-                        if note.backlinks.isEmpty {
-                            Text("No backlinks point to this note.")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(note.backlinks) { backlink in
-                                Button {
-                                    store.openNote(at: backlink.source)
-                                    onClose()
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(MarkdownDocumentHTML.displayTitle(for: backlink.source))
-                                            .font(.body.weight(.medium))
-                                            .foregroundStyle(.primary)
-                                        Text("\(backlink.source):\(backlink.line + 1) · \(backlink.original)")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        Text("Open or create a note to view backlinks.")
-                            .foregroundStyle(.secondary)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                     }
 
                 case .links:
+                    HStack {
+                        Text("Outgoing links")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Text("\(note?.links.count ?? 0)")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+
                     if let note {
                         if note.links.isEmpty {
-                            Text("No outgoing links in this note.")
+                            Text("No outgoing links found.")
+                                .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
                         } else {
                             ForEach(note.links) { link in
                                 Button {
@@ -351,22 +400,35 @@ struct RightSideInspectorDrawer: View {
                                             .foregroundStyle(.secondary)
                                     }
                                 }
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
                             }
                         }
                     } else {
                         Text("Open or create a note to view outgoing links.")
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                     }
 
                 case .info:
                     if let note {
-                        Section("Stats") {
+                        Section {
                             LabeledContent("Path", value: note.path)
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
                             LabeledContent("Words", value: "\(note.words)")
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
                             LabeledContent("Characters", value: "\(note.chars)")
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                        } header: {
+                            Text("Stats")
                         }
                         if !note.tags.isEmpty {
-                            Section("Tags") {
+                            Section {
                                 ForEach(note.tags, id: \.self) { tag in
                                     Button {
                                         store.openSearchDrawer(initialQuery: "tag:\(tag)")
@@ -375,23 +437,112 @@ struct RightSideInspectorDrawer: View {
                                             .font(.body.monospaced())
                                             .foregroundStyle(Color.accentColor)
                                     }
+                                    .listRowBackground(Color.clear)
+                                    .listRowSeparator(.hidden)
                                 }
+                            } header: {
+                                Text("Tags")
                             }
                         }
                     } else if let info = store.sessionInfo {
-                        Section("Vault") {
+                        Section {
                             LabeledContent("Name", value: info.name)
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
                             LabeledContent("Files", value: "\(info.fileCount)")
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
                             LabeledContent("Notes", value: "\(info.noteCount)")
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                        } header: {
+                            Text("Vault")
                         }
                     } else {
                         Text("No note open.")
                             .foregroundStyle(.secondary)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                     }
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .padding(.top, 8)
+
+            HStack(spacing: 12) {
+                Menu {
+                    ForEach(InspectorPanel.allCases) { item in
+                        Button {
+                            store.inspectorPanel = item
+                        } label: {
+                            if store.inspectorPanel == item {
+                                Label(item.rawValue, systemImage: "checkmark")
+                            } else {
+                                Text(item.rawValue)
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(store.inspectorPanel.rawValue)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(Color(.tertiarySystemFill), in: Capsule())
+                }
+                .accessibilityLabel("Right sidebar view")
+
+                Menu {
+                    if store.inspectorPanel == .backlinks {
+                        Button {
+                            showUnlinkedMentions.toggle()
+                        } label: {
+                            Label(
+                                showUnlinkedMentions ? "Hide unlinked mentions" : "Show unlinked mentions",
+                                systemImage: "text.magnifyingglass"
+                            )
+                        }
+                    }
+                    Button {
+                        store.refresh()
+                    } label: {
+                        Label("Refresh vault", systemImage: "arrow.clockwise")
+                    }
+                    Divider()
+                    Button(action: onClose) {
+                        Label("Close right sidebar", systemImage: "xmark.circle")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 40, height: 40)
+                        .background(Color(.tertiarySystemFill), in: Circle())
+                }
+                .accessibilityLabel("Right sidebar options")
+
+                Spacer()
+
+                Button {
+                    store.refresh()
+                } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.body)
+                        .foregroundStyle(.primary)
+                        .frame(width: 40, height: 40)
+                        .background(Color(.tertiarySystemFill), in: Circle())
+                }
+                .accessibilityLabel("Refresh vault")
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
         }
     }
 }
