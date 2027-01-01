@@ -116,11 +116,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -129,6 +134,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -734,8 +740,14 @@ private fun VaultWorkspaceShell(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showTabsSheet by remember { mutableStateOf(false) }
+    var contextMenuAnchorBounds by remember { mutableStateOf<Rect?>(null) }
+    var workspaceSize by remember { mutableStateOf(IntSize.Zero) }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { workspaceSize = it },
+    ) {
         val density = LocalDensity.current
         val sidebarWidth = minOf(340.dp, maxOf(280.dp, maxWidth * 0.84f))
         val sidebarWidthPx = with(density) { sidebarWidth.toPx() }
@@ -793,7 +805,13 @@ private fun VaultWorkspaceShell(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .background(
+                    if (pushProgress > 0.005f) {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    } else {
+                        MaterialTheme.colorScheme.background
+                    },
+                )
                 .pointerInput(sidebarWidthPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -890,7 +908,8 @@ private fun VaultWorkspaceShell(
                                 closeSidebars()
                             }
                         },
-                        onLongPressFileEntry = { entry ->
+                        onLongPressFileEntry = { entry, bounds ->
+                            contextMenuAnchorBounds = bounds
                             onShowFileContextMenu(entry)
                         },
                         onOpenNotePath = { path ->
@@ -1366,6 +1385,8 @@ private fun VaultWorkspaceShell(
         state.contextMenuFile?.let { menuEntry ->
             FileHoldMenuOverlay(
                 entry = menuEntry,
+                anchorBounds = contextMenuAnchorBounds,
+                containerSize = workspaceSize,
                 isBookmarked = isFileBookmarked(menuEntry.path),
                 obsidianUrl = obsidianUrlFor(menuEntry.path),
                 fullPath = fullPathFor(menuEntry.path),
@@ -1528,7 +1549,7 @@ private fun VaultDrawerContent(
     onVaultSearchQueryChange: (String) -> Unit,
     onToggleFolder: (String) -> Unit,
     onOpenFileEntry: (FileEntry) -> Unit,
-    onLongPressFileEntry: (FileEntry) -> Unit,
+    onLongPressFileEntry: (FileEntry, Rect?) -> Unit,
     onOpenNotePath: (String) -> Unit,
     onOpenNoteWithHeading: (String, String?) -> Unit,
     onToggleActiveNoteBookmark: () -> Unit,
@@ -1716,13 +1737,15 @@ private fun VaultDrawerContent(
                                     SectionHeader("Matching Files (${files.size})")
                                 }
                                 items(files, key = { "search-file:${it.path}" }) { entry ->
+                                    val selected = entry.path.equals(state.activeNote?.path, ignoreCase = true) ||
+                                        entry.path.equals(state.contextMenuFile?.path, ignoreCase = true)
                                     FileRow(
                                         entry = entry,
                                         subtitle = entry.parentFolder.ifEmpty { "/" },
                                         depth = 0,
-                                        isSelected = entry.path.equals(state.activeNote?.path, ignoreCase = true),
+                                        isSelected = selected,
                                         onClick = { onOpenFileEntry(entry) },
-                                        onLongClick = { onLongPressFileEntry(entry) },
+                                        onLongClick = { bounds -> onLongPressFileEntry(entry, bounds) },
                                     )
                                 }
                             } else {
@@ -1738,13 +1761,15 @@ private fun VaultDrawerContent(
                                             )
                                         }
                                         is VaultTreeNode.FileNode -> {
+                                            val selected = node.entry.path.equals(state.activeNote?.path, ignoreCase = true) ||
+                                                node.entry.path.equals(state.contextMenuFile?.path, ignoreCase = true)
                                             FileRow(
                                                 entry = node.entry,
                                                 subtitle = null,
                                                 depth = row.depth,
-                                                isSelected = node.entry.path.equals(state.activeNote?.path, ignoreCase = true),
+                                                isSelected = selected,
                                                 onClick = { onOpenFileEntry(node.entry) },
-                                                onLongClick = { onLongPressFileEntry(node.entry) },
+                                                onLongClick = { bounds -> onLongPressFileEntry(node.entry, bounds) },
                                             )
                                         }
                                     }
@@ -2475,9 +2500,10 @@ private fun FileRow(
     depth: Int,
     isSelected: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLongClick: (Rect?) -> Unit,
 ) {
     val displayTitle = if (entry.kind == "markdown") MarkdownHtmlBuilder.displayTitle(entry.path) else entry.name
+    var rowCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = if (isSelected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
@@ -2485,9 +2511,13 @@ private fun FileRow(
             .fillMaxWidth()
             .padding(start = (depth * 14).dp, top = 2.dp, bottom = 2.dp)
             .clip(RoundedCornerShape(12.dp))
+            .onGloballyPositioned { rowCoordinates = it }
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = onLongClick,
+                onLongClick = {
+                    val coords = rowCoordinates?.takeIf { it.isAttached }
+                    onLongClick(coords?.boundsInRoot())
+                },
             ),
     ) {
         Row(

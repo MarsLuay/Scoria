@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,11 +69,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -839,6 +846,8 @@ fun DrawerTagsPane(
 @Composable
 fun FileHoldMenuOverlay(
     entry: FileEntry,
+    anchorBounds: Rect?,
+    containerSize: IntSize,
     isBookmarked: Boolean,
     obsidianUrl: String,
     fullPath: String,
@@ -854,13 +863,44 @@ fun FileHoldMenuOverlay(
     onShare: () -> Unit,
 ) {
     var showingCopySubmenu by remember { mutableStateOf(false) }
+    var cardSize by remember { mutableStateOf(IntSize.Zero) }
     val clipboard = LocalClipboardManager.current
+    val density = LocalDensity.current
+    val cardWidthDp = 252.dp
+    val cardWidthPx = with(density) { cardWidthDp.toPx() }
+    val marginPx = with(density) { 12.dp.toPx() }
+    val offsetXShiftPx = with(density) { 64.dp.toPx() }
+    val gapPx = with(density) { 4.dp.toPx() }
+
+    val menuOffset = remember(anchorBounds, containerSize, cardSize) {
+        val maxX = (containerSize.width - cardWidthPx - marginPx).coerceAtLeast(marginPx)
+        val rawX = anchorBounds?.let { it.right - cardWidthPx + offsetXShiftPx } ?: maxX
+        val x = rawX.coerceIn(marginPx, maxX)
+
+        val estHeight = if (cardSize.height > 0) cardSize.height.toFloat() else cardWidthPx * 1.55f
+        val maxBottom = (containerSize.height - marginPx).coerceAtLeast(marginPx)
+        val y = if (anchorBounds == null) {
+            ((containerSize.height - estHeight) * 0.5f).coerceAtLeast(marginPx)
+        } else {
+            val belowY = anchorBounds.bottom + gapPx
+            if (belowY + estHeight <= maxBottom) {
+                belowY
+            } else {
+                val aboveY = anchorBounds.top - estHeight - gapPx
+                if (aboveY >= marginPx) {
+                    aboveY
+                } else {
+                    (maxBottom - estHeight).coerceAtLeast(marginPx)
+                }
+            }
+        }
+        IntOffset(x.roundToInt(), y.roundToInt())
+    }
 
     Box(
-        contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.42f))
+            .background(Color.Black.copy(alpha = 0.06f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -868,12 +908,14 @@ fun FileHoldMenuOverlay(
             ),
     ) {
         Surface(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
             shadowElevation = 16.dp,
             modifier = Modifier
-                .width(296.dp)
+                .offset { menuOffset }
+                .width(cardWidthDp)
+                .onSizeChanged { cardSize = it }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -1038,10 +1080,10 @@ private fun HoldMenuTopAction(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(vertical = 6.dp),
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-        Spacer(modifier = Modifier.height(6.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         Text(text = label, style = MaterialTheme.typography.labelMedium, color = tint)
     }
 }
@@ -1058,18 +1100,18 @@ private fun HoldMenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(18.dp),
         )
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )

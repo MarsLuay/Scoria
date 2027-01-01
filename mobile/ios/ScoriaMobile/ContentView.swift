@@ -519,6 +519,7 @@ private struct VaultWorkspaceShell: View {
     @State private var expandedFolders: Set<String> = []
     @State private var dragTranslation: CGFloat = 0
     @State private var isDraggingSidebar = false
+    @State private var contextMenuAnchorRect: CGRect = .zero
 
     private var canSwipeSidebars: Bool {
         !showingTabsSheet
@@ -572,6 +573,13 @@ private struct VaultWorkspaceShell: View {
                         onCloseDrawer: {
                             withAnimation(springAnim) {
                                 store.isDrawerOpen = false
+                            }
+                        },
+                        onLongPressFile: { entry, anchorRect in
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            contextMenuAnchorRect = anchorRect
+                            withAnimation(.spring(response: 0.20, dampingFraction: 0.88)) {
+                                store.contextMenuFile = entry
                             }
                         }
                     )
@@ -676,9 +684,8 @@ private struct VaultWorkspaceShell: View {
                     }
                 }
                 .clipShape(
-                    RoundedRectangle(
-                        cornerRadius: progress > 0.005 ? 36 * progress : 0,
-                        style: .continuous
+                    UnclippedWhenZeroRoundedRect(
+                        cornerRadius: progress > 0.005 ? 36 * progress : 0
                     )
                 )
                 .shadow(
@@ -689,7 +696,10 @@ private struct VaultWorkspaceShell: View {
                 )
                 .offset(x: offsetX)
             }
-            .background(Color(.secondarySystemBackground).ignoresSafeArea())
+            .background(
+                (progress > 0.005 ? Color(.secondarySystemBackground) : Color(.systemBackground))
+                    .ignoresSafeArea()
+            )
             .background(
                 SidebarPanBridge(
                     isEnabled: canSwipeSidebars,
@@ -727,6 +737,7 @@ private struct VaultWorkspaceShell: View {
                     }
                 )
             )
+            .coordinateSpace(name: "WorkspaceShell")
             .onChange(of: store.activeNote?.path) { _ in
                 revealActiveFileIfNeeded()
             }
@@ -735,7 +746,12 @@ private struct VaultWorkspaceShell: View {
             }
             .overlay {
                 if let menuEntry = store.contextMenuFile {
-                    FileHoldMenuOverlay(store: store, entry: menuEntry) {
+                    FileHoldMenuOverlay(
+                        store: store,
+                        entry: menuEntry,
+                        anchorRect: contextMenuAnchorRect,
+                        containerSize: proxy.size
+                    ) {
                         withAnimation(.easeOut(duration: 0.14)) {
                             store.contextMenuFile = nil
                         }
@@ -743,6 +759,22 @@ private struct VaultWorkspaceShell: View {
                 }
             }
         }
+    }
+}
+
+private struct UnclippedWhenZeroRoundedRect: Shape {
+    var cornerRadius: CGFloat
+
+    var animatableData: CGFloat {
+        get { cornerRadius }
+        set { cornerRadius = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        if cornerRadius <= 0.01 {
+            return Path(rect.insetBy(dx: -8, dy: -240))
+        }
+        return RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).path(in: rect)
     }
 }
 
@@ -1147,6 +1179,7 @@ private struct NavigationDrawerView: View {
     @Binding var expandedFolders: Set<String>
     let onPickAnotherVault: () -> Void
     let onCloseDrawer: () -> Void
+    let onLongPressFile: (FileEntry, CGRect) -> Void
 
     @State private var showingFileFilter = false
 
@@ -1243,13 +1276,9 @@ private struct NavigationDrawerView: View {
                             folders: store.filteredFolders,
                             files: store.filteredFiles,
                             activePath: store.activeNote?.path,
+                            heldPath: store.contextMenuFile?.path,
                             onSelectFile: { store.openFileEntry($0) },
-                            onLongPressFile: { entry in
-                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
-                                    store.contextMenuFile = entry
-                                }
-                            }
+                            onLongPressFile: onLongPressFile
                         )
                     } else if store.treeNodes.isEmpty {
                         Text("This vault has no visible folders or files.")
@@ -1262,13 +1291,9 @@ private struct NavigationDrawerView: View {
                                 node: node,
                                 expandedFolders: $expandedFolders,
                                 activePath: store.activeNote?.path,
+                                heldPath: store.contextMenuFile?.path,
                                 onSelectFile: { store.openFileEntry($0) },
-                                onLongPressFile: { entry in
-                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                    withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
-                                        store.contextMenuFile = entry
-                                    }
-                                }
+                                onLongPressFile: onLongPressFile
                             )
                         }
                     }
@@ -1502,8 +1527,9 @@ private struct SearchResultsSections: View {
     let folders: [String]
     let files: [FileEntry]
     let activePath: String?
+    let heldPath: String?
     let onSelectFile: (FileEntry) -> Void
-    let onLongPressFile: (FileEntry) -> Void
+    let onLongPressFile: (FileEntry, CGRect) -> Void
 
     var body: some View {
         if !folders.isEmpty {
@@ -1521,12 +1547,14 @@ private struct SearchResultsSections: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(files) { entry in
+                    let selected = (activePath.map { entry.path.caseInsensitiveCompare($0) == .orderedSame } ?? false)
+                        || (heldPath.map { entry.path.caseInsensitiveCompare($0) == .orderedSame } ?? false)
                     FileRowButton(
                         entry: entry,
                         subtitle: entry.parentFolder.isEmpty ? "/" : entry.parentFolder,
-                        isSelected: activePath.map { entry.path.caseInsensitiveCompare($0) == .orderedSame } ?? false,
+                        isSelected: selected,
                         action: { onSelectFile(entry) },
-                        onLongPress: { onLongPressFile(entry) }
+                        onLongPress: { rect in onLongPressFile(entry, rect) }
                     )
                 }
             }
@@ -1538,8 +1566,9 @@ private struct VaultTreeRow: View {
     let node: VaultTreeNode
     @Binding var expandedFolders: Set<String>
     let activePath: String?
+    let heldPath: String?
     let onSelectFile: (FileEntry) -> Void
-    let onLongPressFile: (FileEntry) -> Void
+    let onLongPressFile: (FileEntry, CGRect) -> Void
 
     var body: some View {
         switch node {
@@ -1565,6 +1594,7 @@ private struct VaultTreeRow: View {
                             node: child,
                             expandedFolders: $expandedFolders,
                             activePath: activePath,
+                            heldPath: heldPath,
                             onSelectFile: onSelectFile,
                             onLongPressFile: onLongPressFile
                         )
@@ -1585,12 +1615,14 @@ private struct VaultTreeRow: View {
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
         case let .file(entry):
+            let selected = (activePath.map { entry.path.caseInsensitiveCompare($0) == .orderedSame } ?? false)
+                || (heldPath.map { entry.path.caseInsensitiveCompare($0) == .orderedSame } ?? false)
             FileRowButton(
                 entry: entry,
                 subtitle: nil,
-                isSelected: activePath.map { entry.path.caseInsensitiveCompare($0) == .orderedSame } ?? false,
+                isSelected: selected,
                 action: { onSelectFile(entry) },
-                onLongPress: { onLongPressFile(entry) }
+                onLongPress: { rect in onLongPressFile(entry, rect) }
             )
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
@@ -1604,7 +1636,7 @@ private struct FileRowButton: View {
     let subtitle: String?
     let isSelected: Bool
     let action: () -> Void
-    let onLongPress: () -> Void
+    let onLongPress: (CGRect) -> Void
 
     private var displayName: String {
         entry.kind == "markdown" ? MarkdownDocumentHTML.displayTitle(for: entry.path) : entry.name
@@ -1640,9 +1672,16 @@ private struct FileRowButton: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(isSelected ? Color(.tertiarySystemFill) : Color.clear)
         )
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .onTapGesture(perform: action)
-        .onLongPressGesture(minimumDuration: 0.35, perform: onLongPress)
+        .overlay {
+            GeometryReader { rowGeo in
+                Color.clear
+                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .onTapGesture(perform: action)
+                    .onLongPressGesture(minimumDuration: 0.35) {
+                        onLongPress(rowGeo.frame(in: .named("WorkspaceShell")))
+                    }
+            }
+        }
     }
 
     private func iconName(for kind: String) -> String {

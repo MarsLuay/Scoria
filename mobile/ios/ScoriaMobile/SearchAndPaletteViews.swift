@@ -1007,19 +1007,55 @@ struct DrawerTagsView: View {
 struct FileHoldMenuOverlay: View {
     @ObservedObject var store: VaultStore
     let entry: FileEntry
+    let anchorRect: CGRect
+    let containerSize: CGSize
     let onDismiss: () -> Void
 
     @State private var showingCopyPathSubmenu = false
     @State private var copiedFeedback: String?
+    @State private var cardHeight: CGFloat = 390
+
+    private let cardWidth: CGFloat = 248
 
     private var isBookmarked: Bool {
         store.isFileBookmarked(entry.path)
     }
 
+    private var resolvedOrigin: CGPoint {
+        let horizontalMargin: CGFloat = 12
+        let verticalMargin: CGFloat = 8
+        let maxX = max(horizontalMargin, containerSize.width - cardWidth - horizontalMargin)
+        let preferredX = anchorRect == .zero
+            ? maxX
+            : anchorRect.maxX - cardWidth + 68
+        let x = min(maxX, max(horizontalMargin, preferredX))
+
+        let fallbackY = max(verticalMargin, (containerSize.height - cardHeight) * 0.5)
+        guard anchorRect != .zero else {
+            return CGPoint(x: x, y: fallbackY)
+        }
+
+        let belowY = anchorRect.maxY + 2
+        let maxBottom = containerSize.height - verticalMargin
+        let y: CGFloat
+        if belowY + cardHeight <= maxBottom {
+            y = belowY
+        } else {
+            let aboveY = anchorRect.minY - cardHeight - 4
+            if aboveY >= verticalMargin {
+                y = aboveY
+            } else {
+                y = max(verticalMargin, maxBottom - cardHeight)
+            }
+        }
+        return CGPoint(x: x, y: y)
+    }
+
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.32)
+        ZStack(alignment: .topLeading) {
+            Color.black.opacity(0.06)
                 .ignoresSafeArea()
+                .contentShape(Rectangle())
                 .onTapGesture(perform: onDismiss)
 
             VStack(spacing: 0) {
@@ -1052,9 +1088,9 @@ struct FileHoldMenuOverlay: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 14)
-                .padding(.bottom, 10)
+                .padding(.horizontal, 16)
+                .padding(.top, 11)
+                .padding(.bottom, 7)
 
                 if showingCopyPathSubmenu {
                     menuDivider
@@ -1086,8 +1122,8 @@ struct FileHoldMenuOverlay: View {
                             store.pendingDeleteFile = entry
                         }
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 8)
+                    .padding(.horizontal, 6)
+                    .padding(.bottom, 6)
 
                     menuDivider
 
@@ -1140,22 +1176,31 @@ struct FileHoldMenuOverlay: View {
                     }
                 }
             }
-            .frame(width: 288)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .frame(width: cardWidth)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .stroke(Color.primary.opacity(0.14), lineWidth: 0.6)
             )
-            .shadow(color: Color.black.opacity(0.45), radius: 28, y: 12)
-            .padding(.horizontal, 24)
+            .shadow(color: Color.black.opacity(0.38), radius: 22, y: 10)
+            .background(
+                GeometryReader { cardGeo in
+                    Color.clear
+                        .onAppear { cardHeight = cardGeo.size.height }
+                        .onChange(of: cardGeo.size.height) { nextHeight in
+                            cardHeight = nextHeight
+                        }
+                }
+            )
+            .offset(x: resolvedOrigin.x, y: resolvedOrigin.y)
         }
-        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+        .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .topTrailing)))
     }
 
     private var menuDivider: some View {
         Divider()
             .opacity(0.45)
-            .padding(.vertical, 2)
+            .padding(.vertical, 1)
     }
 
     private func quickActionButton(
@@ -1165,15 +1210,15 @@ struct FileHoldMenuOverlay: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 18, weight: .regular))
+                    .font(.system(size: 16, weight: .regular))
                 Text(title)
                     .font(.caption)
             }
             .foregroundStyle(tint)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
+            .padding(.vertical, 7)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1186,23 +1231,23 @@ struct FileHoldMenuOverlay: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 16, weight: .regular))
+                    .font(.system(size: 15, weight: .regular))
                     .foregroundStyle(.secondary)
-                    .frame(width: 20)
+                    .frame(width: 18)
                 Text(title)
-                    .font(.body)
+                    .font(.subheadline)
                     .foregroundStyle(.primary)
                 Spacer()
                 if let trailingSystemImage {
                     Image(systemName: trailingSystemImage)
-                        .font(.caption.weight(.semibold))
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9.5)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
