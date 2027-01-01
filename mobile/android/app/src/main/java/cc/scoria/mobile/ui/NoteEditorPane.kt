@@ -110,11 +110,17 @@ fun NoteEditorPane(
     onAction: (String) -> Unit,
     onOpenCommandPalette: () -> Unit = {},
     onDismissEditor: () -> Unit = {},
+    onScrollAtTopChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val focusRequester = remember { FocusRequester() }
+    val scrollState = rememberScrollState()
     val keyboardController = LocalSoftwareKeyboardController.current
     var showFormatStrip by remember { mutableStateOf(false) }
+
+    LaunchedEffect(scrollState.value) {
+        onScrollAtTopChanged(scrollState.value <= 4)
+    }
     var fieldValue by remember(state.path) {
         val len = state.text.length
         val s = selStartUtf16.coerceIn(0, len)
@@ -138,7 +144,7 @@ fun NoteEditorPane(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(PaddingValues(start = 20.dp, top = 64.dp, end = 20.dp, bottom = 96.dp)),
         ) {
             BasicTextField(

@@ -64,13 +64,6 @@ struct ContentView: View {
             }
         }
         .background {
-            Color.clear.sheet(isPresented: $store.showingCommandPalette) {
-                CommandPaletteSheet(store: store)
-                    .tint(store.resolvedAccentColor)
-                    .modifier(SheetThemeModifier(scheme: store.resolvedColorScheme))
-            }
-        }
-        .background {
             Color.clear.sheet(isPresented: $store.showingSettings) {
                 SettingsSheetView(store: store)
                     .tint(store.resolvedAccentColor)
@@ -519,7 +512,13 @@ private struct VaultWorkspaceShell: View {
     @State private var expandedFolders: Set<String> = []
     @State private var dragTranslation: CGFloat = 0
     @State private var isDraggingSidebar = false
+    @State private var pullDownTranslation: CGFloat = 0
+    @State private var didTriggerPullDown = false
     @State private var contextMenuAnchorRect: CGRect = .zero
+
+    private var canPullDownCommandPalette: Bool {
+        canSwipeSidebars && !store.isDrawerOpen && !store.isRightDrawerOpen
+    }
 
     private var canSwipeSidebars: Bool {
         !showingTabsSheet
@@ -661,7 +660,7 @@ private struct VaultWorkspaceShell: View {
 
                         Spacer(minLength: 0)
 
-                        if !store.isEditing {
+                        if !store.isEditing && !store.showingCommandPalette {
                             BottomMobileNavBar(
                                 store: store,
                                 onQuickSwitch: { store.openQuickSwitcher() },
@@ -669,6 +668,38 @@ private struct VaultWorkspaceShell: View {
                                 onCreateNote: { store.showingNewNotePrompt = true }
                             )
                         }
+                    }
+
+                    if pullDownTranslation > 6 && !store.showingCommandPalette {
+                        let pullProgress = min(1, pullDownTranslation / 64)
+                        VStack {
+                            Image(systemName: pullProgress >= 0.85 ? "command" : "chevron.down")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .frame(width: 34, height: 34)
+                                .background(Color(.secondarySystemBackground).opacity(0.95), in: Circle())
+                                .overlay(Circle().stroke(Color.primary.opacity(0.14), lineWidth: 0.75))
+                                .scaleEffect(0.75 + 0.25 * pullProgress)
+                                .opacity(pullProgress)
+                                .padding(.top, 12 + min(26, pullDownTranslation * 0.36))
+                            Spacer()
+                        }
+                        .allowsHitTesting(false)
+                    }
+
+                    if store.showingCommandPalette {
+                        Color.black.opacity(0.45)
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                dismissKeyboard()
+                                withAnimation(.easeOut(duration: 0.16)) {
+                                    store.showingCommandPalette = false
+                                }
+                            }
+
+                        CommandPaletteOverlay(store: store)
+                            .padding(.top, 58)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
                     }
                 }
                 .background(Color(.systemBackground).ignoresSafeArea())
@@ -704,6 +735,7 @@ private struct VaultWorkspaceShell: View {
             .background(
                 SidebarPanBridge(
                     isEnabled: canSwipeSidebars,
+                    canPullDown: canPullDownCommandPalette,
                     onChanged: { dx in
                         var tx = Transaction(animation: nil)
                         tx.disablesAnimations = true
@@ -734,6 +766,31 @@ private struct VaultWorkspaceShell: View {
                             }
                             isDraggingSidebar = false
                             dragTranslation = 0
+                        }
+                    },
+                    onPullDownChanged: { dy in
+                        let clamped = max(0, dy)
+                        if !didTriggerPullDown && clamped >= 72 {
+                            didTriggerPullDown = true
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.90)) {
+                                pullDownTranslation = 0
+                                store.openCommandPalette()
+                            }
+                        } else if !didTriggerPullDown {
+                            pullDownTranslation = clamped
+                        }
+                    },
+                    onPullDownEnded: { dy, vy in
+                        if !didTriggerPullDown && (dy >= 46 || (dy >= 24 && vy >= 350)) {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.90)) {
+                                store.openCommandPalette()
+                            }
+                        }
+                        didTriggerPullDown = false
+                        withAnimation(.spring(response: 0.22, dampingFraction: 0.90)) {
+                            pullDownTranslation = 0
                         }
                     }
                 )
@@ -779,15 +836,26 @@ private struct UnclippedWhenZeroRoundedRect: Shape {
     }
 }
 
-/// Installs a UIKit 1-finger `UIPanGestureRecognizer` on the hosting view controller's
-/// root view so horizontal swipes work smoothly over `WKWebView` and `UITextView`.
+/// Installs 1-finger `UIPanGestureRecognizer`s on the hosting view controller's
+/// root view for horizontal sidebar swipes and pull-down Command Palette activation
+/// over `WKWebView` and `UITextView`.
 private struct SidebarPanBridge: UIViewRepresentable {
     let isEnabled: Bool
+    let canPullDown: Bool
     let onChanged: (CGFloat) -> Void
     let onEnded: (CGFloat, CGFloat) -> Void
+    let onPullDownChanged: (CGFloat) -> Void
+    let onPullDownEnded: (CGFloat, CGFloat) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(isEnabled: isEnabled, onChanged: onChanged, onEnded: onEnded)
+        Coordinator(
+            isEnabled: isEnabled,
+            canPullDown: canPullDown,
+            onChanged: onChanged,
+            onEnded: onEnded,
+            onPullDownChanged: onPullDownChanged,
+            onPullDownEnded: onPullDownEnded
+        )
     }
 
     func makeUIView(context: Context) -> UIView {
@@ -802,8 +870,11 @@ private struct SidebarPanBridge: UIViewRepresentable {
 
     func updateUIView(_ uiView: UIView, context: Context) {
         context.coordinator.isEnabled = isEnabled
+        context.coordinator.canPullDown = canPullDown
         context.coordinator.onChanged = onChanged
         context.coordinator.onEnded = onEnded
+        context.coordinator.onPullDownChanged = onPullDownChanged
+        context.coordinator.onPullDownEnded = onPullDownEnded
         DispatchQueue.main.async {
             context.coordinator.attachIfNeeded(from: uiView)
         }
@@ -815,20 +886,30 @@ private struct SidebarPanBridge: UIViewRepresentable {
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var isEnabled: Bool
+        var canPullDown: Bool
         var onChanged: (CGFloat) -> Void
         var onEnded: (CGFloat, CGFloat) -> Void
+        var onPullDownChanged: (CGFloat) -> Void
+        var onPullDownEnded: (CGFloat, CGFloat) -> Void
 
         private weak var attachedView: UIView?
         private var panRecognizer: UIPanGestureRecognizer?
+        private var pullDownRecognizer: UIPanGestureRecognizer?
 
         init(
             isEnabled: Bool,
+            canPullDown: Bool,
             onChanged: @escaping (CGFloat) -> Void,
-            onEnded: @escaping (CGFloat, CGFloat) -> Void
+            onEnded: @escaping (CGFloat, CGFloat) -> Void,
+            onPullDownChanged: @escaping (CGFloat) -> Void,
+            onPullDownEnded: @escaping (CGFloat, CGFloat) -> Void
         ) {
             self.isEnabled = isEnabled
+            self.canPullDown = canPullDown
             self.onChanged = onChanged
             self.onEnded = onEnded
+            self.onPullDownChanged = onPullDownChanged
+            self.onPullDownEnded = onPullDownEnded
         }
 
         func attachIfNeeded(from anchorView: UIView) {
@@ -837,7 +918,7 @@ private struct SidebarPanBridge: UIViewRepresentable {
             while let parent = root.superview, !(parent is UIWindow) {
                 root = parent
             }
-            if attachedView === root, panRecognizer != nil {
+            if attachedView === root, panRecognizer != nil, pullDownRecognizer != nil {
                 return
             }
             detach()
@@ -847,16 +928,29 @@ private struct SidebarPanBridge: UIViewRepresentable {
             pan.cancelsTouchesInView = true
             pan.delegate = self
             root.addGestureRecognizer(pan)
+
+            let pullDown = UIPanGestureRecognizer(target: self, action: #selector(handlePullDown(_:)))
+            pullDown.minimumNumberOfTouches = 1
+            pullDown.maximumNumberOfTouches = 1
+            pullDown.cancelsTouchesInView = true
+            pullDown.delegate = self
+            root.addGestureRecognizer(pullDown)
+
             attachedView = root
             panRecognizer = pan
+            pullDownRecognizer = pullDown
         }
 
         func detach() {
             if let attachedView, let panRecognizer {
                 attachedView.removeGestureRecognizer(panRecognizer)
             }
+            if let attachedView, let pullDownRecognizer {
+                attachedView.removeGestureRecognizer(pullDownRecognizer)
+            }
             attachedView = nil
             panRecognizer = nil
+            pullDownRecognizer = nil
         }
 
         @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
@@ -873,15 +967,38 @@ private struct SidebarPanBridge: UIViewRepresentable {
             }
         }
 
+        @objc private func handlePullDown(_ pan: UIPanGestureRecognizer) {
+            guard let host = pan.view else { return }
+            let dy = pan.translation(in: host).y
+            switch pan.state {
+            case .began, .changed:
+                onPullDownChanged(dy)
+            case .ended, .cancelled, .failed:
+                let vy = pan.velocity(in: host).y
+                onPullDownEnded(dy, vy)
+            default:
+                break
+            }
+        }
+
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard isEnabled,
-                  let pan = gestureRecognizer as? UIPanGestureRecognizer,
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
                   let host = pan.view,
                   pan.numberOfTouches == 1 else {
                 return false
             }
             let velocity = pan.velocity(in: host)
-            guard abs(velocity.x) > abs(velocity.y) * 1.25, abs(velocity.x) > 15 else {
+            if gestureRecognizer === pullDownRecognizer {
+                guard canPullDown,
+                      velocity.y > 15,
+                      abs(velocity.y) > abs(velocity.x) * 1.25 else {
+                    return false
+                }
+                return !shouldYieldToVerticalScrollView(at: pan.location(in: host), in: host)
+            }
+            guard isEnabled,
+                  abs(velocity.x) > abs(velocity.y) * 1.25,
+                  abs(velocity.x) > 15 else {
                 return false
             }
             return !shouldYieldToHorizontalScrollView(at: pan.location(in: host), velocity: velocity, in: host)
@@ -891,16 +1008,19 @@ private struct SidebarPanBridge: UIViewRepresentable {
             _ gestureRecognizer: UIGestureRecognizer,
             shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
-            guard isEnabled,
-                  let host = gestureRecognizer.view,
+            guard let host = gestureRecognizer.view,
                   let otherView = otherGestureRecognizer.view,
                   otherView.isDescendant(of: host),
-                  otherView is UIScrollView,
+                  let scrollView = otherView as? UIScrollView,
                   otherGestureRecognizer is UIPanGestureRecognizer else {
                 return false
             }
-            if let scrollView = otherView as? UIScrollView,
-               !(scrollView is UITextView),
+            if gestureRecognizer === pullDownRecognizer {
+                guard canPullDown else { return false }
+                return scrollView.contentOffset.y <= -scrollView.adjustedContentInset.top + 4
+            }
+            guard isEnabled else { return false }
+            if !(scrollView is UITextView),
                scrollView.isScrollEnabled,
                scrollView.contentSize.width > scrollView.bounds.width + 8 {
                 let isWKScrollView = NSStringFromClass(type(of: scrollView)).contains("WKScrollView")
@@ -938,6 +1058,25 @@ private struct SidebarPanBridge: UIViewRepresentable {
                         || (velocity.x < 0 && sv.contentOffset.x < maxOffsetX - 1) {
                         return true
                     }
+                }
+                current = view.superview
+            }
+            return false
+        }
+
+        private func shouldYieldToVerticalScrollView(
+            at point: CGPoint,
+            in root: UIView
+        ) -> Bool {
+            if point.y <= root.safeAreaInsets.top + 60 {
+                return false
+            }
+            var current = root.hitTest(point, with: nil)
+            while let view = current, view !== root {
+                if let sv = view as? UIScrollView,
+                   sv.isScrollEnabled,
+                   sv.contentOffset.y > -sv.adjustedContentInset.top + 4 {
+                    return true
                 }
                 current = view.superview
             }

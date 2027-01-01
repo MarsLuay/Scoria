@@ -778,7 +778,7 @@ impl MobileVault {
     /// Lists enabled Obsidian commands (respecting `.obsidian/core-plugins.json`,
     /// `hotkeys.json`, and `command-palette.json` pins), fuzzy-matched on `query`.
     pub fn list_commands(&self, query: &str, max_results: usize) -> Vec<CommandItem> {
-        let limit = if max_results == 0 { 80 } else { max_results };
+        let limit = if max_results == 0 { 250 } else { max_results };
         let mut registry = CommandRegistry::with_known_ids();
         if let Ok(hotkeys) = self.vault.hotkeys() {
             registry.apply_overrides(&hotkeys);
@@ -836,7 +836,7 @@ impl MobileVault {
         if trimmed.is_empty() {
             scored.sort_by(|a, b| {
                 a.0.cmp(&b.0)
-                    .then_with(|| b.2.cmp(&a.2))
+                    .then_with(|| natural_cmp(&a.4.name.to_lowercase(), &b.4.name.to_lowercase()))
                     .then_with(|| natural_cmp(&a.4.name, &b.4.name))
             });
         } else {
@@ -1257,6 +1257,13 @@ mod tests {
 
         let bold_hits = mv.list_commands("toggle bold", 10);
         assert_eq!(bold_hits[0].id, "editor:toggle-bold");
+
+        // Unpinned empty query returns alphabetical Obsidian command names first.
+        std::fs::write(dir.path().join(".obsidian/command-palette.json"), "{}").unwrap();
+        let mv_unpinned = MobileVault::open(dir.path()).unwrap();
+        let unpinned = mv_unpinned.list_commands("", 250);
+        assert_eq!(unpinned.first().map(|c| c.name.as_str()), Some("Add alias"));
+        assert!(unpinned.len() > 80);
     }
 
     #[test]

@@ -895,7 +895,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openCommandPalette() {
         _uiState.update { it.copy(showingCommandPalette = true) }
-        runCommandSearch(_uiState.value.commandQuery)
+        runCommandSearch("")
     }
 
     fun dismissCommandPalette() {
@@ -908,7 +908,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             val result = withContext(Dispatchers.IO) {
                 sessionMutex.withLock {
                     runCatching {
-                        activeSession?.commands(query, 80).orEmpty()
+                        activeSession?.commands(query, 250).orEmpty()
                     }
                 }
             }
@@ -984,6 +984,22 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             "switcher:open", "workspace:new-tab" -> openQuickSwitcher()
             "global-search:open" -> {
                 selectDrawerTab(DrawerTab.SEARCH)
+                onOpenSearchDrawer()
+            }
+            "file-explorer:open", "file-explorer:reveal-active-file" -> {
+                selectDrawerTab(DrawerTab.FILES)
+                onOpenSearchDrawer()
+            }
+            "bookmarks:open" -> {
+                selectDrawerTab(DrawerTab.BOOKMARKS)
+                onOpenSearchDrawer()
+            }
+            "tag-pane:open" -> {
+                selectDrawerTab(DrawerTab.TAGS)
+                onOpenSearchDrawer()
+            }
+            "all-properties:open" -> {
+                selectDrawerTab(DrawerTab.ALL_PROPERTIES)
                 onOpenSearchDrawer()
             }
             "app:open-settings" -> setSettingsVisible(true)

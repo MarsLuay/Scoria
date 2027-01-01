@@ -270,105 +270,167 @@ struct QuickSwitcherSheet: View {
     }
 }
 
-struct CommandPaletteSheet: View {
+struct CommandPaletteOverlay: View {
     @ObservedObject var store: VaultStore
-    @Environment(\.dismiss) private var dismiss
     @FocusState private var isSearchFocused: Bool
+    @State private var highlightedIndex: Int = 0
+
+    private var commands: [CommandItem] {
+        store.commandItems
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Color.clear.frame(width: 56, height: 1)
-                Spacer()
-                Text("Command Palette")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                Spacer()
-                Button("Done") { dismiss() }
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(store.resolvedAccentColor)
-                    .frame(width: 56, alignment: .trailing)
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
-            .padding(.bottom, 12)
-
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField(
-                    "Run a Scoria command...",
-                    text: Binding(
-                        get: { store.commandQuery },
-                        set: { store.runCommandSearch($0) }
-                    )
-                )
-                .foregroundStyle(.primary)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .focused($isSearchFocused)
-
-                if !store.commandQuery.isEmpty {
-                    Button {
-                        store.runCommandSearch("")
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .padding(.horizontal, 16)
-            .padding(.bottom, 10)
-
-            Divider()
-
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(store.commandItems) { cmd in
-                        Button {
-                            store.executeCommand(cmd)
-                        } label: {
-                            HStack(spacing: 10) {
-                                if cmd.pinned {
-                                    Image(systemName: "pin.fill")
-                                        .font(.caption)
-                                        .foregroundStyle(store.resolvedAccentColor)
+        VStack(spacing: 10) {
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        if commands.isEmpty {
+                            Text("No matching commands.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 14)
+                        } else {
+                            ForEach(Array(commands.enumerated()), id: \.element.id) { index, cmd in
+                                Button {
+                                    isSearchFocused = false
+                                    store.executeCommand(cmd)
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        if cmd.pinned {
+                                            Image(systemName: "pin.fill")
+                                                .font(.caption2)
+                                                .foregroundStyle(store.resolvedAccentColor)
+                                        }
+                                        Text(cmd.name)
+                                            .font(.body)
+                                            .foregroundStyle(.primary)
+                                            .multilineTextAlignment(.leading)
+                                        Spacer(minLength: 8)
+                                        if let hotkey = cmd.hotkey {
+                                            Text(hotkey)
+                                                .font(.caption2.monospaced())
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 3)
+                                                .background(
+                                                    Color.primary.opacity(0.08),
+                                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                )
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 12)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .fill(index == highlightedIndex ? Color(.tertiarySystemFill) : Color.clear)
+                                    )
+                                    .contentShape(Rectangle())
                                 }
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(cmd.name)
-                                        .foregroundStyle(cmd.executableOnMobile ? .primary : .secondary)
-                                    Text(cmd.id)
-                                        .font(.caption2.monospaced())
-                                        .foregroundStyle(.tertiary)
-                                }
-                                Spacer()
-                                if let hotkey = cmd.hotkey {
-                                    Text(hotkey)
-                                        .font(.caption2.monospaced())
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 3)
-                                        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 5))
-                                        .foregroundStyle(.secondary)
-                                }
+                                .buttonStyle(.plain)
+                                .id(cmd.id)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 11)
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        Divider().padding(.leading, 16)
+                    }
+                    .padding(8)
+                }
+                .scrollDismissesKeyboard(.never)
+                .onChange(of: store.commandItems.first?.id) { firstID in
+                    highlightedIndex = 0
+                    if let firstID {
+                        scrollProxy.scrollTo(firstID, anchor: .top)
                     }
                 }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(Color(.secondarySystemBackground).opacity(0.96))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .stroke(Color.primary.opacity(0.12), lineWidth: 0.75)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .shadow(color: Color.black.opacity(0.35), radius: 24, y: 10)
+
+            HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    TextField(
+                        "Select a command...",
+                        text: Binding(
+                            get: { store.commandQuery },
+                            set: { store.runCommandSearch($0) }
+                        )
+                    )
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($isSearchFocused)
+                    .submitLabel(.go)
+                    .onSubmit {
+                        guard !commands.isEmpty else { return }
+                        let idx = min(max(0, highlightedIndex), commands.count - 1)
+                        isSearchFocused = false
+                        store.executeCommand(commands[idx])
+                    }
+
+                    if !store.commandQuery.isEmpty {
+                        Button {
+                            store.runCommandSearch("")
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 46)
+                .background(
+                    Capsule()
+                        .fill(Color(.secondarySystemBackground).opacity(0.96))
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(Color.primary.opacity(0.14), lineWidth: 0.75)
+                )
+
+                Button {
+                    isSearchFocused = false
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        store.showingCommandPalette = false
+                    }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .frame(width: 46, height: 46)
+                        .background(
+                            Circle()
+                                .fill(Color(.secondarySystemBackground).opacity(0.96))
+                        )
+                        .overlay(
+                            Circle()
+                                .stroke(Color.primary.opacity(0.14), lineWidth: 0.75)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close command palette")
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemBackground).ignoresSafeArea())
+        .padding(.horizontal, 14)
+        .padding(.bottom, 10)
         .onAppear {
-            isSearchFocused = true
+            highlightedIndex = 0
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                isSearchFocused = true
+            }
         }
     }
 }

@@ -194,6 +194,16 @@ final class ScoriaBridgeTests: XCTestCase {
         XCTAssertTrue(commands.first?.pinned ?? false)
         XCTAssertFalse(commands.contains { $0.id == "graph:open" })
 
+        try "{}".write(
+            to: root.appendingPathComponent(".obsidian/command-palette.json"),
+            atomically: true,
+            encoding: .utf8
+        )
+        let unpinnedSession = try ScoriaVaultSession(rootPath: root.path)
+        let unpinnedCommands = try unpinnedSession.commands("")
+        XCTAssertEqual(unpinnedCommands.first?.name, "Add alias")
+        XCTAssertGreaterThan(unpinnedCommands.count, 80)
+
         try session.createNote(at: "Notes/Andesite.md", content: "# Andesite\n\nIntermediate lava.\n")
         let createdHits = try session.quickSwitch("andes")
         XCTAssertEqual(createdHits.first?.path, "Notes/Andesite.md")

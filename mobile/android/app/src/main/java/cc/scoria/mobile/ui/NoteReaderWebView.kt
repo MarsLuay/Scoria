@@ -37,12 +37,14 @@ fun NoteReaderWebView(
     onSelectTag: (String) -> Unit,
     onConsumedPendingHeading: () -> Unit,
     onTapToEdit: (String?) -> Unit = {},
+    onScrollAtTopChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val currentOpenLink by rememberUpdatedState(onOpenInternalLink)
     val currentSelectTag by rememberUpdatedState(onSelectTag)
     val currentConsumedHeading by rememberUpdatedState(onConsumedPendingHeading)
     val currentTapToEdit by rememberUpdatedState(onTapToEdit)
+    val currentScrollAtTopChanged by rememberUpdatedState(onScrollAtTopChanged)
     val currentRootPath by rememberUpdatedState(vaultRootPath)
     val currentPendingHeading by rememberUpdatedState(pendingHeading)
 
@@ -56,6 +58,9 @@ fun NoteReaderWebView(
                 this.settings.javaScriptEnabled = true
                 this.settings.domStorageEnabled = false
                 this.settings.allowFileAccess = false
+                setOnScrollChangeListener { _, _, scrollY, _, _ ->
+                    currentScrollAtTopChanged(scrollY <= 4)
+                }
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(
                         view: WebView?,
@@ -107,6 +112,7 @@ fun NoteReaderWebView(
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
+                        currentScrollAtTopChanged((view?.scrollY ?: 0) <= 4)
                         val heading = currentPendingHeading
                         if (view != null && !heading.isNullOrBlank()) {
                             scrollToHeading(view, heading)
@@ -120,6 +126,7 @@ fun NoteReaderWebView(
             val key = "${note.path}|${note.html.hashCode()}|${settings?.hashCode() ?: 0}|${themeCss.hashCode()}|$topSafeInsetDp|$bottomSafeInsetDp"
             if (stateHolder.lastRenderKey != key) {
                 stateHolder.lastRenderKey = key
+                currentScrollAtTopChanged(true)
                 val htmlDoc = MarkdownHtmlBuilder.wrap(
                     note = note,
                     info = info,

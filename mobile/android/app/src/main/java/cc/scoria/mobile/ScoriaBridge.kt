@@ -398,7 +398,7 @@ class ScoriaVaultSession(rootPath: String) : Closeable {
         return ScoriaJson.codec.decodeFromString(json)
     }
 
-    fun commands(query: String, maxResults: Int = 80): List<CommandItem> {
+    fun commands(query: String, maxResults: Int = 250): List<CommandItem> {
         check(handle != 0L) { "Vault session has already been closed" }
         val json = ScoriaNative.nativeCommandsJson(handle, query, maxResults)
             ?: throw ScoriaBridge.lastErrorOrFallback("Command lookup failed")

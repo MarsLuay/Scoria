@@ -357,7 +357,7 @@ private actor VaultSessionWorker {
 
     func commands(_ query: String) throws -> [CommandItem] {
         guard let session else { return [] }
-        return try session.commands(query, maxResults: 80)
+        return try session.commands(query, maxResults: 250)
     }
 
     func createNote(at path: String, content: String, sortOrder: FileSortOrder = .nameAsc) throws -> (VaultInfo, VaultListing, [VaultTreeNode], NoteView) {
@@ -962,7 +962,7 @@ final class VaultStore: ObservableObject {
 
     func openCommandPalette() {
         showingCommandPalette = true
-        runCommandSearch(commandQuery)
+        runCommandSearch("")
     }
 
     func runCommandSearch(_ query: String) {
@@ -1284,6 +1284,22 @@ final class VaultStore: ObservableObject {
             openQuickSwitcher()
         case "global-search:open":
             openSearchDrawer()
+        case "file-explorer:open", "file-explorer:reveal-active-file":
+            isRightDrawerOpen = false
+            drawerTab = .files
+            isDrawerOpen = true
+        case "bookmarks:open":
+            isRightDrawerOpen = false
+            drawerTab = .bookmarks
+            isDrawerOpen = true
+        case "tag-pane:open":
+            isRightDrawerOpen = false
+            drawerTab = .tags
+            isDrawerOpen = true
+        case "all-properties:open":
+            isRightDrawerOpen = false
+            drawerTab = .allProperties
+            isDrawerOpen = true
         case "app:open-settings":
             showingSettings = true
         case "file-explorer:new-file":

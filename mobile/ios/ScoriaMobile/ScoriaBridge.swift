@@ -490,7 +490,7 @@ final class ScoriaVaultSession {
         }
     }
 
-    func commands(_ query: String, maxResults: Int = 80) throws -> [CommandItem] {
+    func commands(_ query: String, maxResults: Int = 250) throws -> [CommandItem] {
         try query.withCString { cQuery in
             try ScoriaBridge.decodeJSON(
                 scoria_mobile_commands_json(handle, cQuery, maxResults),

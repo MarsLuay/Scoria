@@ -116,7 +116,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -746,6 +748,13 @@ private fun VaultWorkspaceShell(
     var showTabsSheet by remember { mutableStateOf(false) }
     var contextMenuAnchorBounds by remember { mutableStateOf<Rect?>(null) }
     var workspaceSize by remember { mutableStateOf(IntSize.Zero) }
+    var isContentAtTop by remember { mutableStateOf(true) }
+    var pullDownOffsetPx by remember { mutableStateOf(0f) }
+    var didTriggerPullDown by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.activeNote?.path, state.isEditing) {
+        isContentAtTop = true
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -805,6 +814,24 @@ private fun VaultWorkspaceShell(
         }
 
         val pushProgress = (abs(offsetPx.value) / sidebarWidthPx).coerceIn(0f, 1f)
+        val topHeaderPullThresholdPx = with(density) { 88.dp.toPx() }
+        val pullTriggerPx = with(density) { 72.dp.toPx() }
+        val pullReleasePx = with(density) { 46.dp.toPx() }
+        val pullFlingMinPx = with(density) { 24.dp.toPx() }
+        val canPullDownCommandPalette =
+            !showTabsSheet &&
+                !state.showingQuickSwitcher &&
+                !state.showingCommandPalette &&
+                !state.showingSettings &&
+                !state.showingNewNoteDialog &&
+                !state.showingNewFolderDialog &&
+                state.contextMenuFile == null &&
+                state.pendingRenameFile == null &&
+                state.pendingMoveFile == null &&
+                state.pendingDeleteFile == null &&
+                state.pendingMergeSourceFile == null &&
+                state.selectedFile == null &&
+                abs(offsetPx.value) < 1f
 
         Box(
             modifier = Modifier
@@ -816,10 +843,11 @@ private fun VaultWorkspaceShell(
                         MaterialTheme.colorScheme.background
                     },
                 )
-                .pointerInput(sidebarWidthPx) {
+                .pointerInput(sidebarWidthPx, canPullDownCommandPalette) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         var horizontalLocked = false
+                        var verticalPullLocked = false
                         var totalDx = 0f
                         var totalDy = 0f
                         val velocityTracker = VelocityTracker()
@@ -835,13 +863,20 @@ private fun VaultWorkspaceShell(
                             totalDx += delta.x
                             totalDy += delta.y
 
-                            if (!horizontalLocked) {
+                            if (!horizontalLocked && !verticalPullLocked) {
                                 val absDx = abs(totalDx)
                                 val absDy = abs(totalDy)
                                 if (absDy > viewConfiguration.touchSlop && absDy >= absDx) {
-                                    break
-                                }
-                                if (absDx > viewConfiguration.touchSlop && absDx > absDy * 1.25f) {
+                                    if (
+                                        canPullDownCommandPalette &&
+                                        totalDy > 0f &&
+                                        (down.position.y <= topHeaderPullThresholdPx || isContentAtTop)
+                                    ) {
+                                        verticalPullLocked = true
+                                    } else {
+                                        break
+                                    }
+                                } else if (absDx > viewConfiguration.touchSlop && absDx > absDy * 1.25f) {
                                     horizontalLocked = true
                                 }
                             }
@@ -851,6 +886,17 @@ private fun VaultWorkspaceShell(
                                 velocityTracker.addPosition(change.uptimeMillis, change.position)
                                 val next = (offsetPx.value + delta.x).coerceIn(minPx, sidebarWidthPx)
                                 scope.launch { offsetPx.snapTo(next) }
+                            } else if (verticalPullLocked) {
+                                change.consume()
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                val clamped = totalDy.coerceAtLeast(0f)
+                                if (!didTriggerPullDown && clamped >= pullTriggerPx) {
+                                    didTriggerPullDown = true
+                                    pullDownOffsetPx = 0f
+                                    onOpenCommandPalette()
+                                } else if (!didTriggerPullDown) {
+                                    pullDownOffsetPx = clamped
+                                }
                             }
                         }
 
@@ -871,6 +917,13 @@ private fun VaultWorkspaceShell(
                                     onDismissInspector()
                                 }
                             }
+                        } else if (verticalPullLocked) {
+                            val vy = velocityTracker.calculateVelocity().y
+                            if (!didTriggerPullDown && (pullDownOffsetPx >= pullReleasePx || (pullDownOffsetPx >= pullFlingMinPx && vy >= 350f))) {
+                                onOpenCommandPalette()
+                            }
+                            didTriggerPullDown = false
+                            pullDownOffsetPx = 0f
                         }
                     }
                 },
@@ -1004,6 +1057,7 @@ private fun VaultWorkspaceShell(
                             onAction = onRunEditorAction,
                             onOpenCommandPalette = onOpenCommandPalette,
                             onDismissEditor = onToggleEditMode,
+                            onScrollAtTopChanged = { isContentAtTop = it },
                             modifier = Modifier
                                 .fillMaxSize()
                                 .windowInsetsPadding(WindowInsets.safeDrawing),
@@ -1029,6 +1083,7 @@ private fun VaultWorkspaceShell(
                             },
                             onConsumedPendingHeading = onConsumedPendingHeading,
                             onTapToEdit = onEnterEditModeFromTap,
+                            onScrollAtTopChanged = { isContentAtTop = it },
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
@@ -1213,7 +1268,7 @@ private fun VaultWorkspaceShell(
                         }
                     }
 
-                    if (!state.isEditing) {
+                    if (!state.isEditing && !state.showingCommandPalette) {
                         Row(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
@@ -1276,6 +1331,48 @@ private fun VaultWorkspaceShell(
                         }
                     }
 
+                    if (pullDownOffsetPx > 10f && !state.showingCommandPalette) {
+                        val pullProgress = (pullDownOffsetPx / pullTriggerPx).coerceIn(0f, 1f)
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .windowInsetsPadding(WindowInsets.safeDrawing)
+                                .padding(top = (12f + minOf(26f, pullDownOffsetPx * 0.36f)).dp)
+                                .size(34.dp)
+                                .scale(0.75f + 0.25f * pullProgress)
+                                .alpha(pullProgress),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (pullProgress >= 0.85f) {
+                                        Icons.Outlined.KeyboardCommandKey
+                                    } else {
+                                        Icons.Outlined.KeyboardArrowDown
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    if (state.showingCommandPalette) {
+                        CommandPaletteOverlay(
+                            query = state.commandQuery,
+                            items = state.commandItems,
+                            onQueryChange = onCommandQueryChange,
+                            onExecuteCommand = { cmd ->
+                                onExecuteCommand(cmd) {
+                                    openLeftSidebar()
+                                }
+                            },
+                            onDismiss = onDismissCommandPalette,
+                        )
+                    }
+
                     if (pushProgress > 0.05f) {
                         Box(
                             modifier = Modifier
@@ -1317,20 +1414,6 @@ private fun VaultWorkspaceShell(
                 onSelectNonMarkdown = { onSelectFile(it) },
                 onCreateNote = onCreateNote,
                 onDismiss = onDismissQuickSwitcher,
-            )
-        }
-
-        if (state.showingCommandPalette) {
-            CommandPaletteBottomSheet(
-                query = state.commandQuery,
-                items = state.commandItems,
-                onQueryChange = onCommandQueryChange,
-                onExecuteCommand = { cmd ->
-                    onExecuteCommand(cmd) {
-                        openLeftSidebar()
-                    }
-                },
-                onDismiss = onDismissCommandPalette,
             )
         }
 
